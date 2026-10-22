@@ -23,7 +23,7 @@ export function metaHandler({settings,owner,env,getStore,fetcher=fetch}){return 
  if(!['GET','POST'].includes(req.method))return json({error:'Method not allowed'},405);
  if(req.method==='POST'&&req.headers.get('origin')!==c.APP_ORIGIN)return json({error:'Origin rejected'},403);
  if(!env('META_APP_SECRET')||!env('ORACLE_SECRET_STORE'))return html('<p>The Meta app secret or private storage setting is missing.</p>',503);
- const store=getStore(env('ORACLE_SECRET_STORE'));let step=action;
+ const store=getStore(env('ORACLE_SECRET_STORE'));let step=action,assetDetails='';
  const api=async(path,token,params={})=>{const url=new URL('https://graph.facebook.com/'+metaConfig.version+'/'+path);const proof=createHmac('sha256',env('META_APP_SECRET')).update(token).digest('hex');url.search=new URLSearchParams({...params,appsecret_proof:proof}).toString();const r=await fetcher(url,{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('Meta request failed');const data=await r.json();if(data.error)throw Error('Meta request failed');return data;};
  try{
  if(action==='start'&&req.method==='POST')return await startMeta(c,p);
@@ -42,6 +42,7 @@ export function metaHandler({settings,owner,env,getStore,fetcher=fetch}){return 
   const grants=await api('me/permissions',tokens.access_token);if(!requiredPermissions.every(n=>grants.data?.some(g=>g.permission===n&&g.status==='granted')))throw Error('Required permission missing');
   step='page-list';
   const accounts=await api('me/accounts',tokens.access_token,{fields:'id,name,access_token,instagram_business_account{id,username},tasks',limit:'100'});
+  assetDetails='<p>Accounts returned by Meta:</p><ul>'+(accounts.data||[]).map(a=>'<li>'+escape(a.name||'Unnamed Page')+'; Page ID '+escape(a.id||'none')+'; Instagram ID '+escape(a.instagram_business_account?.id||'none')+'; Instagram username '+escape(a.instagram_business_account?.username||'none')+'</li>').join('')+'</ul>';
   step='zenith-asset-match';
   const page=choosePage(accounts.data||[]);
   step='page-verification';
@@ -59,5 +60,5 @@ export function metaHandler({settings,owner,env,getStore,fetcher=fetch}){return 
   const data=unseal(await store.get(tokenKey,{type:'json'}),c);if(data.owner!==p.oid)throw Error('Owner mismatch');const page=await api(data.page,data.pageToken,{fields:'id,name,instagram_business_account{id,username}'});if(page.id!==data.page||page.instagram_business_account?.id!==metaConfig.instagram)throw Error('Asset mismatch');const ig=await api(metaConfig.instagram,data.pageToken,{fields:'id,username,account_type'});if(ig.id!==metaConfig.instagram)throw Error('Instagram mismatch');return html('<p>Live API reads passed for Zenith’s Facebook Page and Instagram account.</p><p>Both account IDs match the configured Zenith assets. Publishing remains paused.</p><a href="/api/social/meta/status">Connection details</a>');
  }
  return json({error:'Not found'},404);
- }catch(e){const diagnostic=e?.code==='ERR_JWT_EXPIRED'?'authorisation-expired':step;return html('<p>Connection check: <b>'+escape(diagnostic)+'</b>.</p><p>The Meta connection could not be completed or verified. The app may need additional permissions, asset selection or renewed authorisation. No token or secret is displayed.</p><a href="/api/social/meta/status">Return to connection setup</a>',502);}
+ }catch(e){const diagnostic=e?.code==='ERR_JWT_EXPIRED'?'authorisation-expired':step;return html('<p>Connection check: <b>'+escape(diagnostic)+'</b>.</p>'+assetDetails+'<p>The Meta connection could not be completed or verified. The app may need additional permissions, asset selection or renewed authorisation. No token or secret is displayed.</p><a href="/api/social/meta/status">Return to connection setup</a>',502);}
 };}
