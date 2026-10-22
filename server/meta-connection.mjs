@@ -3,7 +3,7 @@ import {SignJWT,jwtVerify} from 'jose';
 import {cookie} from './auth.mjs';
 
 export const metaConfig={app:'3187522401446858',login:'1793559031561645',version:'v26.0',pages:['1430787916778734','61595635653622'],instagram:'17841419758235190'};
-export const requiredPermissions=['pages_show_list','pages_read_engagement','pages_manage_posts','instagram_basic','instagram_content_publish'];
+export const requiredPermissions=['business_management','pages_show_list','pages_read_engagement','pages_manage_posts','instagram_basic','instagram_content_publish'];
 const flowCookie='__Host-zenith-meta-flow';
 const tokenKey='meta-connection.enc';
 const key=c=>createHash('sha256').update('zenith-meta-token-v1\0'+c.SESSION_SIGNING_KEY).digest();
@@ -41,7 +41,8 @@ export function metaHandler({settings,owner,env,getStore,fetcher=fetch}){return 
   step='permission-check';
   const grants=await api('me/permissions',tokens.access_token);if(!requiredPermissions.every(n=>grants.data?.some(g=>g.permission===n&&g.status==='granted')))throw Error('Required permission missing');
   step='page-list';
-  const accounts=await api('me/accounts',tokens.access_token,{fields:'id,name,access_token,instagram_business_account{id,username},tasks',limit:'100'});
+  let accounts=await api('me/accounts',tokens.access_token,{fields:'id,name,access_token,instagram_business_account{id,username},tasks',limit:'100'});
+  if(!accounts.data?.length){step='portfolio-page-list';accounts=await api('1428142576198147/owned_pages',tokens.access_token,{fields:'id,name,access_token,instagram_business_account{id,username}',limit:'100'});}
   assetDetails='<p>Accounts returned by Meta:</p><ul>'+(accounts.data||[]).map(a=>'<li>'+escape(a.name||'Unnamed Page')+'; Page ID '+escape(a.id||'none')+'; Instagram ID '+escape(a.instagram_business_account?.id||'none')+'; Instagram username '+escape(a.instagram_business_account?.username||'none')+'</li>').join('')+'</ul>';
   step='zenith-asset-match';
   const page=choosePage(accounts.data||[]);
