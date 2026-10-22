@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {walletHandler,validateWallet,boundedWallet} from '../server/wallet-upload.mjs';
+const ctx={deploy:{context:'production'}};
+const origin='https://example.test';
+function fixture(overrides={}){const writes=[];const store={getMetadata:async()=>null,set:async(...args)=>{writes.push(args);return {modified:true};}};return {writes,handler:walletHandler({getSettings:()=>({APP_ORIGIN:origin}),getOwner:async()=>({}),getWalletStore:()=>store,env:()=> 'fixture-only',validate:x=>x,...overrides})};}
+const request=(options={})=>new Request(origin+'/api/setup/wallet',{method:'POST',headers:{origin,'content-type':'application/octet-stream'},body:'fixture-only',...options});
+test('unauthenticated and preview uploads cannot reach storage',async()=>{let called=false;const {handler}=fixture({getOwner:async()=>{throw Error();},getWalletStore:()=>{called=true;}});assert.equal((await handler(request(),ctx)).status,401);assert.equal(called,false);const f=fixture();assert.equal((await f.handler(request(),{deploy:{context:'deploy-preview'}})).status,403);assert.equal(f.writes.length,0);});
+test('cross-origin uploads and wrong content types fail closed',async()=>{const {handler,writes}=fixture();assert.equal((await handler(request({headers:{origin:'https://other.test','content-type':'application/octet-stream'}}),ctx)).status,403);assert.equal((await handler(request({headers:{origin,'content-type':'text/plain'}}),ctx)).status,415);assert.equal(writes.length,0);});
+test('existing wallets are never retrieved or overwritten',async()=>{const {handler}=fixture({getWalletStore:()=>({getMetadata:async()=>({etag:'fixture'})})});assert.equal((await handler(request(),ctx)).status,409);const r=await handler(new Request(origin+'/api/setup/wallet'),ctx);assert.equal(r.status,200);assert.doesNotMatch(await r.text(),/BEGIN|fixture/);});
+test('validated upload uses atomic create and never returns file contents',async()=>{const {handler,writes}=fixture();const r=await handler(request(),ctx);assert.equal(r.status,201);assert.equal(writes[0][0],'oracle-ewallet.pem');assert.equal(writes[0][2].onlyIfNew,true);assert.doesNotMatch(await r.text(),/fixture-only/);});
+test('oversized bodies and unencrypted files are rejected',async()=>{await assert.rejects(boundedWallet(request({body:'x'.repeat(65537)})));assert.throws(()=>validateWallet('-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----','fixture'));assert.throws(()=>validateWallet('not a wallet','fixture'));});
