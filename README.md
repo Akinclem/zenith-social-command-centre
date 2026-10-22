@@ -1,2 +1,54 @@
-# zenith-social-command-centre
-Zenith Social Command Centre: Oracle-backed planning and owner review workspace.
+# Zenith Social Command Centre · Oracle foundation v0.2
+
+Owner-approved Oracle adaptation of the canonical Social Command Centre. Frontend: Next.js/TypeScript static export on Netlify. Backend: Netlify Functions, Microsoft Entra single-owner sign-in and Oracle Autonomous Database over mutual TLS.
+
+## What works locally
+
+- Branded dashboard, editor, 14-day calendar, approvals, enquiry guidance and recovery checklist.
+- 42 draft captions, 26 October–8 November 2026, Europe/London. First topics: welcome, values, founder. Registration remains pending in company claims.
+- Browser-local drafts plus JSON/CSV exports. Local persistence is not a cloud backup.
+- Oracle adapter implements read/update through a restricted PL/SQL package; SQL bind variables, optimistic revisions and atomic content/audit writes.
+- Microsoft owner sign-in implementation uses server-side OIDC code exchange, PKCE, state, nonce, signed/expiring HttpOnly cookies and an exact tenant/object-ID allowlist. No Graph permissions requested. Email is display information, never an access-control decision.
+- API rejects unsigned/expired/wrong-owner sessions and non-matching write origins. Database secrets never reach frontend code. A dedicated runtime account has only package execution, no direct table/DDL rights.
+- Unit tests and mock publishing gate. Real social publishing is disabled.
+
+## What is NOT live or verified
+
+Oracle ZENITHSOCIAL is Available / Always Free in London, version 26ai. Bootstrap SQL was applied: three tables and package/body are VALID, ALL_ERRORS returned no rows. SOCIAL_RUNTIME exists with exactly CREATE SESSION and EXECUTE on SOCIAL_OWNER.SOCIAL_API, neither grantable. Owner reports instance wallet downloaded. The single-tenant Entra app is registered, its Web callback verified, configured API permissions empty, public/implicit flows off. A dedicated empty Netlify staging project exists, but no deploy or secrets are configured. Client secret, wallet provisioning, database owner configuration and 42-draft seed are pending. OIDC exchange, Oracle connectivity, package compilation, concurrency and audit behaviour require live staging tests. This is an implemented adapter with local tests, not a claim of a working hosted cloud service.
+
+Supabase dependencies and cloud sign-in UI have been removed. The earlier unapplied SQL is archived under database/archive for provenance only. Existing Supabase projects and the operations VM were untouched.
+
+## Local use
+
+Node 22+, pinned packages and lockfile:
+
+```sh
+npm ci
+npm test
+npm run build
+npm run dev
+```
+
+The preview serves the production static output at port 4173. It does not emulate Netlify APIs. Use Netlify Dev for backend integration testing after private configuration. Static deploy files are in out/. Functions live outside that directory. netlify.toml configures both. The Oracle driver uses JavaScript Thin mode; no Oracle client installation required.
+
+## Provision in order
+
+Follow docs/Oracle_Provisioning_and_Recovery.md. First create the dedicated Always Free database, then its schema and restricted runtime account, Microsoft owner authentication, private wallet storage and Netlify staging. Apply the schema only to ZENITHSOCIAL. Keep the operations VM and both Supabase projects intact.
+
+All configuration names are documented in .env.example; values are empty. Keep credentials in Functions-scoped private settings, never source, Library files, chat or NEXT_PUBLIC variables.
+
+## Remaining engine work
+
+OAuth publishing apps, encrypted platform tokens, queues, schedules, retries, metrics, lead attribution, consent workflows and AI/media generation are not operational. Draft approval is for manual-publication planning. A future publisher must check current approved hashes and all server-side gates. Publishing remains paused.
+
+## Validation
+
+Production build, governance tests and owner-session/input security tests must pass. Before deployment, also compile Oracle SQL, inspect ALL_ERRORS, test owner/anonymous/wrong-owner API access, simulate concurrent saves (one succeeds, other gets 409), verify audit snapshots, export and restore a database backup, and complete the Microsoft OIDC round trip. These live checks remain outstanding.
+
+Official references, checked 22 October 2026:
+- Oracle connection handling: https://node-oracledb.readthedocs.io/en/latest/user_guide/connection_handling.html
+- Oracle driver API: https://node-oracledb.readthedocs.io/en/latest/api_manual/oracledb.html
+- Always Free: https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm
+- Microsoft OIDC flow: https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc
+- Microsoft token validation: https://learn.microsoft.com/en-us/entra/identity-platform/claims-validation
+- Netlify Functions and Blobs guidance retrieved from current connected coding context.

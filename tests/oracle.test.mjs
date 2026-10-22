@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {SignJWT} from 'jose';
+import {validateContent,identityMatches,sameOrigin} from '../server/validation.mjs';
+import {settings,owner,login} from '../server/auth.mjs';
+const seed=JSON.parse(await readFile(new URL('../lib/seed.json',import.meta.url),'utf8'));
+const c={APP_ORIGIN:'https://social.example.com',ENTRA_TENANT_ID:'11111111-1111-1111-1111-111111111111',ENTRA_CLIENT_ID:'22222222-2222-2222-2222-222222222222',ENTRA_CLIENT_SECRET:'test-only-secret',ENTRA_OWNER_OBJECT_ID:'33333333-3333-3333-3333-333333333333',SESSION_SIGNING_KEY:'test-only-'.repeat(8)};
+const payload={kind:'session',tid:c.ENTRA_TENANT_ID,oid:c.ENTRA_OWNER_OBJECT_ID};
+async function req(p=payload,expires='1h',secret=c.SESSION_SIGNING_KEY){const token=await new SignJWT(p).setProtectedHeader({alg:'HS256'}).setIssuer(c.APP_ORIGIN).setAudience('zenith-social').setIssuedAt().setExpirationTime(expires).sign(new TextEncoder().encode(secret));return new Request(c.APP_ORIGIN+'/api/content',{headers:{cookie:'__Host-zenith-session='+token}});}
+test('all 42 seed drafts retain campaign metadata through Oracle validation',()=>{assert.equal(seed.length,42);for(const i of seed)assert.deepEqual(validateContent(i),i);});
+test('unknown request fields never reach Oracle',()=>assert.equal(validateContent({...seed[0],token:'secret'}).token,undefined));
+test('RED and visual-less Instagram approvals fail',()=>{assert.throws(()=>validateContent({...seed[0],risk:'RED',status:'approved'}));assert.throws(()=>validateContent({...seed[2],status:'approved'}));});
+test('impossible date and mismatched platform fail',()=>{assert.throws(()=>validateContent({...seed[0],date:'2026-02-31'}));assert.throws(()=>validateContent({...seed[0],platform:'Facebook'}));});
+test('authorisation uses immutable tenant and object IDs',()=>{assert.equal(identityMatches({...payload,email:'other@example.com'},{tenant:payload.tid,owner:payload.oid}),true);assert.equal(identityMatches({...payload,oid:'wrong',email:'clement.akinnubi@zenithassurecaregroup.com'},{tenant:payload.tid,owner:payload.oid}),false);});
+test('owner session verifies signed claims',async()=>assert.equal((await owner(await req(),c)).oid,payload.oid));
+test('different owner and tenant are rejected',async()=>{await assert.rejects(()=>req({...payload,oid:'wrong'}).then(r=>owner(r,c)));await assert.rejects(()=>req({...payload,tid:'wrong'}).then(r=>owner(r,c)));});
+test('expired and forged sessions are rejected',async()=>{await assert.rejects(()=>req(payload,'0s').then(r=>owner(r,c)));await assert.rejects(()=>req(payload,'1h','wrong-key').then(r=>owner(r,c)));});
+test('flow token cannot be reused as an API session',async()=>assert.rejects(()=>req({...payload,kind:'flow'}).then(r=>owner(r,c))));
+test('write origins must exactly match the configured HTTPS origin',()=>{assert.equal(sameOrigin(new Request(c.APP_ORIGIN,{headers:{origin:'https://evil.example'}}),c.APP_ORIGIN),false);assert.equal(sameOrigin(new Request(c.APP_ORIGIN),c.APP_ORIGIN),false);assert.equal(sameOrigin(new Request(c.APP_ORIGIN,{headers:{origin:c.APP_ORIGIN}}),c.APP_ORIGIN),true);});
+test('missing or insecure authentication config fails closed',()=>{assert.throws(()=>settings(()=>''));assert.throws(()=>settings(k=>({...c,APP_ORIGIN:'http://social.example.com'})[k]));});
+test('sign-in redirects use PKCE, state and nonce without leaking client secret',async()=>{const r=await login(c),u=new URL(r.headers.get('Location'));assert.equal(u.searchParams.get('code_challenge_method'),'S256');assert.ok(u.searchParams.get('state'));assert.ok(u.searchParams.get('nonce'));assert.equal(u.searchParams.get('client_secret'),null);assert.match(r.headers.get('set-cookie'),/Secure; HttpOnly; SameSite=Lax/);});

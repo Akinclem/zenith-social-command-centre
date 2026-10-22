@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+.env*
+!.env.example
+*.tsbuildinfo
+.private/
+*.pem
+*.p12
+*.sso
+Wallet_*.zip
