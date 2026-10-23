@@ -12,9 +12,17 @@ Owner-approved Oracle adaptation of the canonical Social Command Centre. Fronten
 - API rejects unsigned/expired/wrong-owner sessions and non-matching write origins. Database secrets never reach frontend code. A dedicated runtime account has only package execution, no direct table/DDL rights.
 - Unit tests and mock publishing gate. Real social publishing is disabled.
 
-## What is NOT live or verified
+## Verified staging state, 23 October 2026
 
-Oracle ZENITHSOCIAL is Available / Always Free in London, version 26ai. Bootstrap SQL was applied: three tables and package/body are VALID, ALL_ERRORS returned no rows. SOCIAL_RUNTIME exists with exactly CREATE SESSION and EXECUTE on SOCIAL_OWNER.SOCIAL_API, neither grantable. Owner reports instance wallet downloaded. The single-tenant Entra app is registered, its Web callback verified, configured API permissions empty, public/implicit flows off. A dedicated empty Netlify staging project exists, but no deploy or secrets are configured. Client secret, wallet provisioning, database owner configuration and 42-draft seed are pending. OIDC exchange, Oracle connectivity, package compilation, concurrency and audit behaviour require live staging tests. This is an implemented adapter with local tests, not a claim of a working hosted cloud service.
+The dedicated Netlify staging site is deployed from this private repository. Microsoft single-owner sign-in and direct private encrypted wallet upload have passed. Oracle ZENITHSOCIAL is Available / Always Free in London, with mTLS required. The restricted SOCIAL_RUNTIME account has CREATE SESSION and package EXECUTE only. The database contains 42 draft captions. Live load, one unchanged draft save, audit creation and cloud reload passed.
+
+Facebook and Instagram owner authorisation is saved in authenticated encrypted private storage. Exact Zenith asset IDs matched and live API reads passed again on 23 October. The dashboard reads safe metadata from an owner-only endpoint; a saved authorisation and a dated successful read do not establish successful publishing. Credentials are never returned by the summary.
+
+LinkedIn Community Management API Development Tier application was submitted. The developer Products page still showed Review in progress on 23 October. No LinkedIn API token is configured.
+
+Meta native enquiry auto-reply is enabled for both Messenger and Instagram. Messenger inbound delivery passed. Instagram inbound delivery remains pending personal-account MFA sign-in.
+
+Real publication, scheduler, durable duplicate-post prevention and final media upload are not implemented. No post has been published or scheduled by this app. Oracle live concurrency and backup restoration tests remain outstanding.
 
 Supabase dependencies and cloud sign-in UI have been removed. The earlier unapplied SQL is archived under database/archive for provenance only. Existing Supabase projects and the operations VM were untouched.
 
@@ -39,7 +47,7 @@ All configuration names are documented in .env.example; values are empty. Keep c
 
 ## Remaining engine work
 
-OAuth publishing apps, encrypted platform tokens, queues, schedules, retries, metrics, lead attribution, consent workflows and AI/media generation are not operational. Draft approval is for manual-publication planning. A future publisher must check current approved hashes and all server-side gates. Publishing remains paused.
+Meta owner OAuth and encrypted token storage are implemented. LinkedIn approval, real publisher, queues, schedules, retries, metrics, lead attribution, consent workflows and AI/media generation remain outstanding. Draft approval is for manual-publication planning. A future publisher must check current approved hashes and all server-side gates. Publishing remains paused.
 
 ## Validation
 

@@ -52,6 +52,13 @@ export function metaHandler({settings,owner,env,getStore,fetcher=fetch}){return 
   await store.setJSON(tokenKey,seal({owner:p.oid,page:page.id,pageName:page.name,instagram:metaConfig.instagram,username:verified.instagram_business_account.username||'zenithassurecaregroup',pageToken:page.access_token,permissions:requiredPermissions,connectedAt:new Date().toISOString()},c));
   return new Response(null,{status:303,headers:{...headers,Location:c.APP_ORIGIN+'/api/social/meta/status','Set-Cookie':cookie(flowCookie,'',0)}});
  }
+ if(action==='summary'&&req.method==='GET'){
+  const stored=await store.get(tokenKey,{type:'json'});
+  if(!stored)return json({authorised:false,publishingEnabled:false});
+  const data=unseal(stored,c);
+  if(data.owner!==p.oid||!metaConfig.pages.includes(data.page)||data.instagram!==metaConfig.instagram||!requiredPermissions.every(n=>data.permissions?.includes(n)))throw Error('Connection mismatch');
+  return json({authorised:true,pageName:data.pageName,username:data.username,connectedAt:data.connectedAt,verifiedAt:data.verifiedAt||null,publishingEnabled:false});
+ }
  if(action==='status'&&req.method==='GET'){
   const stored=await store.get(tokenKey,{type:'json'});let info='<p>Facebook and Instagram are not yet authorised for the Command Centre.</p>';
   if(stored){const data=unseal(stored,c);if(data.owner!==p.oid)throw Error('Owner mismatch');info='<p>Authorisation saved for <b>'+escape(data.pageName)+'</b> and Instagram <b>@'+escape(data.username)+'</b>.</p><p>Publishing permissions were granted. Publishing remains paused; a live post has not been tested.</p><p>Last connection: '+escape(data.connectedAt)+'</p><form method="post" action="/api/social/meta/verify"><button>Verify live API access</button></form>';}
@@ -59,7 +66,7 @@ export function metaHandler({settings,owner,env,getStore,fetcher=fetch}){return 
  }
  if(action==='verify'&&req.method==='POST'){
   step='connection-decryption';
-  const data=unseal(await store.get(tokenKey,{type:'json'}),c);if(data.owner!==p.oid)throw Error('Owner mismatch');step='page-live-read';const page=await api(data.page,data.pageToken,{fields:'id,name,instagram_business_account{id,username}'});if(page.id!==data.page||page.instagram_business_account?.id!==metaConfig.instagram)throw Error('Asset mismatch');step='instagram-live-read';const ig=await api(metaConfig.instagram,data.pageToken,{fields:'id,username'});if(ig.id!==metaConfig.instagram)throw Error('Instagram mismatch');return html('<p>Live API reads passed for Zenith’s Facebook Page and Instagram account.</p><p>Both account IDs match the configured Zenith assets. Publishing remains paused.</p><a href="/api/social/meta/status">Connection details</a>');
+  const data=unseal(await store.get(tokenKey,{type:'json'}),c);if(data.owner!==p.oid)throw Error('Owner mismatch');step='page-live-read';const page=await api(data.page,data.pageToken,{fields:'id,name,instagram_business_account{id,username}'});if(page.id!==data.page||page.instagram_business_account?.id!==metaConfig.instagram)throw Error('Asset mismatch');step='instagram-live-read';const ig=await api(metaConfig.instagram,data.pageToken,{fields:'id,username'});if(ig.id!==metaConfig.instagram)throw Error('Instagram mismatch');step='verification-storage';await store.setJSON(tokenKey,seal({...data,verifiedAt:new Date().toISOString()},c));return html('<p>Live API reads passed for Zenith’s Facebook Page and Instagram account.</p><p>Both account IDs match the configured Zenith assets. Publishing remains paused.</p><a href="/api/social/meta/status">Connection details</a>');
  }
  return json({error:'Not found'},404);
  }catch(e){const diagnostic=e?.code==='ERR_JWT_EXPIRED'?'authorisation-expired':step;return html('<p>Connection check: <b>'+escape(diagnostic)+'</b>.</p>'+assetDetails+'<p>The Meta connection could not be completed or verified. The app may need additional permissions, asset selection or renewed authorisation. No token or secret is displayed.</p><a href="/api/social/meta/status">Return to connection setup</a>',502);}
