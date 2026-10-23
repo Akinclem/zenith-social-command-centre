@@ -1,4 +1,4 @@
-// Dormant adapter. No deployed Function, scheduler or UI calls this module yet.
+// Used only by the authenticated, individually confirmed manual Facebook workflow.
 import {createHash,createHmac} from 'node:crypto';
 import {validateContent} from './validation.mjs';
 import {metaConfig} from './meta-connection.mjs';

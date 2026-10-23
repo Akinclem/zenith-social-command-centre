@@ -22,7 +22,7 @@ LinkedIn Community Management API Development Tier application was submitted. Th
 
 Meta native enquiry auto-reply is enabled for both Messenger and Instagram. Messenger inbound delivery passed. Instagram inbound delivery remains pending personal-account MFA sign-in.
 
-A dormant Facebook text-post adapter now implements exact-owner/Page checks, revision-bound content hashes, explicit stop/enabled gates and a create-only duplicate-attempt claim with a receipt. It has no deployed Function or UI caller and has been tested only with simulated Meta/storage responses. Authenticated publishing action, server-persisted approval binding, Oracle audit integration, live claim verification, scheduler and final media upload remain outstanding. No post has been published or scheduled by this app. Oracle live concurrency and backup restoration tests remain outstanding.
+A guarded Facebook text-post adapter implements exact-owner/Page checks, revision-bound content hashes, explicit stop/enabled gates and a create-only duplicate-attempt claim with a receipt. An authenticated production-only manual publishing Function now loads canonical Oracle drafts, issues an owner/revision-bound 10-minute confirmation, audits approval in Oracle, saves an encrypted immutable approval snapshot, verifies the exact Meta assets and dispatches one text post. No scheduler is enabled. Manual publishing requires MANUAL_FACEBOOK_PUBLISHING=manual; it defaults to paused. The owner must confirm each exact caption. Automated tests use simulated Meta/storage responses. Hosted end-to-end publication, live claim verification, scheduler and Instagram media handling remain to be verified. No post has been published or scheduled by this app. Oracle live concurrency and backup restoration tests remain outstanding.
 
 Supabase dependencies and cloud sign-in UI have been removed. The earlier unapplied SQL is archived under database/archive for provenance only. Existing Supabase projects and the operations VM were untouched.
 
@@ -60,3 +60,11 @@ Official references, checked 22 October 2026:
 - Microsoft OIDC flow: https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc
 - Microsoft token validation: https://learn.microsoft.com/en-us/entra/identity-platform/claims-validation
 - Netlify Functions and Blobs guidance retrieved from current connected coding context.
+
+## Custom domain and manual workflow
+
+Owner-selected address: https://socials.zenithassurecaregroup.com . DNS and HTTPS provisioned 23 October 2026. Microsoft callback was added for /api/auth/callback. APP_ORIGIN updated to this HTTPS origin. Validate new-domain owner sign-in after deploy. The Meta OAuth callback must also include /api/social/meta/callback on this origin before reconnection.
+
+Manual text publishing: /api/publishing/facebook. Review requires owner sign-in. Submission explicitly confirms immediate public publication of the displayed immutable snapshot, not a proposed calendar date. Subsequent draft edits do not cancel submitted dispatch. Nonces and attempt claims prevent automatic replay. Do not delete uncertain attempt records. The public app privacy notice is /privacy.
+
+Local checks: 47 tests, TypeScript and production build passed. LinkedIn approval, Instagram delivery and first live publication are separate checks; do not infer them from a green build.
