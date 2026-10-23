@@ -1,17 +1,16 @@
 [build]
-  command = "npm run build"
-  publish = "out"
+command = "npm run build"
+publish = "out"
 [build.environment]
-  NODE_VERSION = "22"
-  NETLIFY_NEXT_PLUGIN_SKIP = "true"
+NODE_VERSION = "22"
+NETLIFY_NEXT_PLUGIN_SKIP = "true"
 [[headers]]
-  for = "/*"
-  [headers.values]
-    X-Content-Type-Options = "nosniff"
-    Referrer-Policy = "strict-origin-when-cross-origin"
-    X-Frame-Options = "DENY"
-
+for = "/*"
+[headers.values]
+X-Content-Type-Options = "nosniff"
+Referrer-Policy = "strict-origin-when-cross-origin"
+X-Frame-Options = "DENY"
 [functions]
-  directory = "netlify/functions"
-  node_bundler = "esbuild"
-  external_node_modules = ["oracledb"]
+directory = "netlify/functions"
+node_bundler = "esbuild"
+external_node_modules = ["oracledb", "sharp"]

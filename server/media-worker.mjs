@@ -1,0 +1,61 @@
+import {createHmac} from 'node:crypto';
+import {unseal,metaConfig} from './meta-connection.mjs';
+import {approvalDigest,digest,mediaUrl} from './media-scheduling.mjs';
+// Immutable approval files and create-only attempt/receipt files. No counters,
+// mutable job state or automatic retries of uncertain external writes.
+export async function runMediaQueue({c,store,connection,appSecret,context,readItems,fetcher=fetch,now=Date.now()}){
+ if(context!=='production'||(await store.get('scheduler-config',{type:'json'}))?.enabled!==true)return {status:'paused'};
+ const finish=async(j,status,extra={})=>{await store.setJSON('result/'+j.id,{status,contentId:j.document.id,at:new Date(now).toISOString(),...extra},{onlyIfNew:true});return {status};};
+ const deadline=Date.now()+22000;const entries=await store.list({prefix:'queue/'});let rows;
+ for(const {key} of entries.blobs){
+  if(Date.now()>deadline)return {status:'continuing'};
+  const j=unseal(await store.get(key,{type:'json'}),c);
+  if(j.owner!==c.ENTRA_OWNER_OBJECT_ID||j.id!==key.slice(6)||j.id!==digest(j.hash))throw Error('Invalid queue owner');
+  if(await store.get('result/'+j.id,{type:'json'})||await store.get('cancel/'+j.id,{type:'json'}))continue;
+  if(Date.parse(j.scheduledAt)>now+30*60000)continue;
+  try{if(j.hash!==approvalDigest(j.document,j.revision,j.assets,j.scheduledAt)||j.document.status!=='approved'||j.document.risk==='RED'||!['Facebook','Instagram'].includes(j.document.platform)||!j.document.asset_ready||j.assets.some(a=>!/^[a-f0-9]{64}$/.test(a.id)||a.sha256!==a.id))return await finish(j,'approval-invalidated');}catch{return await finish(j,'approval-invalidated');}
+  rows??=await readItems(j.owner);const current=rows.find(r=>r.document.id===j.document.id);
+  if(!current||approvalDigest(current.document,current.revision,j.assets,j.scheduledAt)!==j.hash)return await finish(j,'approval-invalidated');
+  if(now-Date.parse(j.scheduledAt)>6*3600000)return await finish(j,'expired');
+  if(connection?.owner!==j.owner||connection.page!==metaConfig.pages[0]||connection.instagram!==metaConfig.instagram||!connection.pageToken||!appSecret||!['pages_manage_posts','instagram_content_publish'].every(s=>connection.permissions?.includes(s)))throw Error('Connection needs owner verification');
+  const isFB=j.document.platform==='Facebook',target=isFB?connection.page:connection.instagram;
+  if(Date.parse(j.scheduledAt)>now){let ready=true;for(let i=0;i<j.assets.length;i++)if(!await store.get('phase/'+j.id+'/image-'+i,{type:'json'}))ready=false;if(!isFB&&j.assets.length>1&&!await store.get('phase/'+j.id+'/carousel',{type:'json'}))ready=false;if(ready)continue;}
+  const claimKey=isFB?'facebook-publication/'+digest([j.owner,connection.page,j.document.id]):'instagram-publication/'+digest([j.owner,connection.instagram,j.document.id]);
+  const existing=await store.get(claimKey,{type:'json'});
+  if(existing&&existing.job!==j.id)return await finish(j,'duplicate-blocked');
+  const api=async(path,params={},method='GET')=>{
+   const proof=createHmac('sha256',appSecret).update(connection.pageToken).digest('hex');const url=new URL('https://graph.facebook.com/'+metaConfig.version+'/'+path);
+   const body=new URLSearchParams({...params,appsecret_proof:proof});if(method==='GET')url.search=body.toString();
+   const r=await fetcher(url,{method,headers:{Authorization:'Bearer '+connection.pageToken,...(method==='POST'?{'Content-Type':'application/x-www-form-urlencoded'}:{})},...(method==='POST'?{body}:{}),redirect:'error',signal:AbortSignal.timeout(5000)});
+   if(!r.ok)throw Error('Meta request needs review');const data=await r.json();if(data.error)throw Error('Meta request needs review');return data;
+  };
+  // Live asset check on every phase. Read failures leave the queue untouched.
+  const check=await api(connection.page,{fields:'id,instagram_business_account{id}'});
+  if(check.id!==connection.page||check.instagram_business_account?.id!==connection.instagram)throw Error('Wrong publishing assets');
+  if(!existing){const reserved=await store.setJSON(claimKey,{job:j.id,contentId:j.document.id,claimedAt:new Date(now).toISOString()},{onlyIfNew:true});if(!reserved.modified)return {status:'busy'};}
+  const postOnce=async(phase,path,params)=>{
+   const key='phase/'+j.id+'/'+phase,receipt=await store.get(key,{type:'json'});if(receipt)return receipt;
+   const claimed=await store.setJSON(key+'/claim',{at:now},{onlyIfNew:true});
+   if(!claimed.modified){const old=await store.get(key+'/claim',{type:'json'});if(now-old.at>120000)await finish(j,'reconciliation-required');return null;}
+   try{const result=await api(path,params,'POST');if(!/^\d+(?:_\d+)?$/.test(result.id||''))throw Error('Invalid Meta response');const receipt={id:result.id,at:new Date(now).toISOString()};if(!(await store.setJSON(key,receipt,{onlyIfNew:true})).modified)throw Error('Receipt unavailable');return receipt;}catch{await finish(j,'reconciliation-required');return null;}
+  };
+  const ids=[];
+  for(let i=0;i<j.assets.length;i++){
+   const phase='image-'+i,receipt=await store.get('phase/'+j.id+'/'+phase,{type:'json'});
+   if(!receipt){await postOnce(phase,target+(isFB?'/photos':'/media'),isFB?{url:mediaUrl(j.assets[i].id,c,now+72*3600000),published:'false'}:{image_url:mediaUrl(j.assets[i].id,c,now+72*3600000),...(j.assets.length>1?{is_carousel_item:'true'}:{caption:j.document.caption})});return {status:'preparing'};}
+   ids.push(receipt.id);
+  }
+  let container=ids[0];
+  if(!isFB&&ids.length>1){const receipt=await store.get('phase/'+j.id+'/carousel',{type:'json'});if(!receipt){await postOnce('carousel',target+'/media',{media_type:'CAROUSEL',children:ids.join(','),caption:j.document.caption});return {status:'preparing'};}container=receipt.id;}
+  if(Date.parse(j.scheduledAt)>now)continue;
+  if(!isFB){const status=await api(container,{fields:'status_code'});if(status.status_code==='PUBLISHED')return await finish(j,'reconciliation-required');if(['ERROR','EXPIRED'].includes(status.status_code))return await finish(j,'media-failed');if(status.status_code!=='FINISHED')return {status:'processing'};}
+  // Re-check cancellation and Oracle immediately before the public write.
+  if(await store.get('cancel/'+j.id,{type:'json'})||(await store.get('scheduler-config',{type:'json'}))?.enabled!==true)return {status:'paused'};
+  const fresh=(await readItems(j.owner)).find(r=>r.document.id===j.document.id);
+  if(!fresh||approvalDigest(fresh.document,fresh.revision,j.assets,j.scheduledAt)!==j.hash)return await finish(j,'approval-invalidated');
+  const result=await postOnce('publish',target+(isFB?'/feed':'/media_publish'),isFB?{message:j.document.caption,published:'true',...Object.fromEntries(ids.map((id,i)=>['attached_media['+i+']',JSON.stringify({media_fbid:id})]))}:{creation_id:container});
+  if(result)return await finish(j,'published',{postId:result.id,platform:j.document.platform});
+  return {status:'review-required'};
+ }
+ return {status:'idle'};
+}
