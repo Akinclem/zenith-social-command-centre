@@ -42,7 +42,11 @@ export function facebookPublishingHandler({settings,owner,env,getStore,readItems
   connection.verifiedAt=new Date().toISOString();
   // Only the status changes. The existing Oracle package commits the approval
   // and its audit snapshot atomically, with optimistic revision protection.
-  const saved=await saveItem(p.oid,approved,row.revision);
+  // Oracle's existing approval guard compares JSON text after removing status.
+  // Preserve the server-loaded field order for this status-only write. The
+  // confirmation hash still uses validateContent's canonical field order.
+  const approvalWrite=Object.fromEntries(Object.keys(row.document).filter(k=>Object.hasOwn(approved,k)).map(k=>[k,approved[k]]));
+  const saved=await saveItem(p.oid,approvalWrite,row.revision);
   if(saved.document.status!=='approved'||publicationHash(saved.document,saved.revision)!==hash)throw Error('Approval was not saved as confirmed');
   const approval=await store.setJSON('facebook-approval/'+createHash('sha256').update(ticket.nonce).digest('hex'),seal({owner:p.oid,document:saved.document,revision:saved.revision,hash,approvedAt:new Date().toISOString()},c),{onlyIfNew:true});if(approval?.modified!==true)throw Error('Approval record unavailable');
   const result=await publishFacebookOnce({document:saved.document,revision:saved.revision,approvedHash:hash,confirmationHash:ticket.hash,connection,ownerOid:p.oid,enabled:true,stopped:false,context:'production',appSecret:env('META_APP_SECRET')},{store,fetcher});
