@@ -22,7 +22,7 @@ LinkedIn Community Management API Development Tier application was submitted. Th
 
 Meta native enquiry auto-reply is enabled for both Messenger and Instagram. Messenger inbound delivery passed. Instagram inbound delivery remains pending personal-account MFA sign-in.
 
-Real publication, scheduler, durable duplicate-post prevention and final media upload are not implemented. No post has been published or scheduled by this app. Oracle live concurrency and backup restoration tests remain outstanding.
+A dormant Facebook text-post adapter now implements exact-owner/Page checks, revision-bound content hashes, explicit stop/enabled gates and a create-only duplicate-attempt claim with a receipt. It has no deployed Function or UI caller and has been tested only with simulated Meta/storage responses. Authenticated publishing action, server-persisted approval binding, Oracle audit integration, live claim verification, scheduler and final media upload remain outstanding. No post has been published or scheduled by this app. Oracle live concurrency and backup restoration tests remain outstanding.
 
 Supabase dependencies and cloud sign-in UI have been removed. The earlier unapplied SQL is archived under database/archive for provenance only. Existing Supabase projects and the operations VM were untouched.
 
