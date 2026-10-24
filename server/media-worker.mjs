@@ -13,7 +13,7 @@ export async function runMediaQueue({c,store,connection,appSecret,context,readIt
   if(j.owner!==c.ENTRA_OWNER_OBJECT_ID||j.id!==key.slice(6)||j.id!==digest(j.hash))throw Error('Invalid queue owner');
   if(await store.get('result/'+j.id,{type:'json'})||await store.get('cancel/'+j.id,{type:'json'}))continue;
   if(Date.parse(j.scheduledAt)>now+30*60000)continue;
-  try{if(j.hash!==approvalDigest(j.document,j.revision,j.assets,j.scheduledAt)||j.document.status!=='approved'||j.document.risk==='RED'||!['Facebook','Instagram'].includes(j.document.platform)||!j.document.asset_ready||j.assets.some(a=>!/^[a-f0-9]{64}$/.test(a.id)||a.sha256!==a.id))return await finish(j,'approval-invalidated');}catch{return await finish(j,'approval-invalidated');}
+  try{if(j.hash!==approvalDigest(j.document,j.revision,j.assets,j.scheduledAt)||j.document.status!=='approved'||j.document.risk==='RED'||!['Facebook','Instagram'].includes(j.document.platform)||(j.assets.length>0&&!j.document.asset_ready)||j.assets.some(a=>!/^[a-f0-9]{64}$/.test(a.id)||a.sha256!==a.id))return await finish(j,'approval-invalidated');}catch{return await finish(j,'approval-invalidated');}
   rows??=await readItems(j.owner);const current=rows.find(r=>r.document.id===j.document.id);
   if(!current||approvalDigest(current.document,current.revision,j.assets,j.scheduledAt)!==j.hash)return await finish(j,'approval-invalidated');
   if(now-Date.parse(j.scheduledAt)>6*3600000)return await finish(j,'expired');

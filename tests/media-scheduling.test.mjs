@@ -24,3 +24,4 @@ test('media delivery signatures reject tampering and expiration',()=>{
  assert.equal(media.validMediaUrl(url,c,1001),false);
  url.searchParams.set('id','b'.repeat(64));assert.equal(media.validMediaUrl(url,c,999),false);
 });
+test('explicitly text-led Facebook approvals bind an empty media selection; Instagram still requires media',()=>{const facebook=seed.find(x=>x.platform==='Facebook');assert.doesNotThrow(()=>media.approvalDigest(facebook,3,[],'2026-11-01T13:00:00.000Z'));assert.throws(()=>media.approvalDigest(seed.find(x=>x.platform==='Instagram'),3,[],'2026-11-01T13:00:00.000Z'));});

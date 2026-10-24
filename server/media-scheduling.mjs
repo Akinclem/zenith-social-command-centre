@@ -10,7 +10,7 @@ export function londonInstant(date,time){
  return new Date(matches[0]).toISOString();
 }
 export function approvalDigest(document,revision,assets,scheduledAt){
- if(!Number.isSafeInteger(revision)||revision<1||!Array.isArray(assets)||assets.length<1||assets.length>10||new Set(assets.map(a=>a.id)).size!==assets.length||!Number.isFinite(Date.parse(scheduledAt)))throw Error('A post needs one to ten distinct approved images');
+ if(!Number.isSafeInteger(revision)||revision<1||!Array.isArray(assets)||(assets.length<1&&document.platform!=='Facebook')||assets.length>10||new Set(assets.map(a=>a.id)).size!==assets.length||!Number.isFinite(Date.parse(scheduledAt)))throw Error('A post needs one to ten distinct approved images');
  return digest([validateContent(document),revision,assets.map(a=>[a.id,a.sha256]),scheduledAt]);
 }
 function signature(id,expires,c){return createHmac('sha256',c.SESSION_SIGNING_KEY).update('zenith-media-v1\0'+id+'\0'+expires).digest('hex');}

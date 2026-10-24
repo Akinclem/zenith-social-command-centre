@@ -13,3 +13,13 @@ Every external write has a create-only attempt claim and a separate immutable re
 This release supports still images, Instagram carousels and Facebook multi-image posts. Video upload and video publishing are not implemented. Live platform delivery must be checked separately from local integration tests; do not infer successful delivery from an approval or queue entry. Published status means Meta returned a post identifier and the local receipt was stored, not that every audience can see the post.
 
 Validation covers upload bounds/formats, owner and origin gates, DST transitions, exact approval integrity, changed drafts, media inclusion, Instagram container sequencing, Facebook attachments, duplicates and ambiguous failures. The global scheduler remains paused for the initial owner-reviewed live delivery test.
+
+## Visual review update, 24 October 2026
+
+Content studio now opens on a platform-style preview rather than the caption form. The owner can preview Instagram, Facebook and LinkedIn layouts, switch preview widths, expand captions, navigate ordered slides and reorder selected assets. Edits update the preview before saving. Caption and proposed date/time editing remains available below the visual workspace. The approval screen uses the same renderer, and the scheduler continues to bind the approved exact media and text rather than a screenshot.
+
+These are explicitly labelled layout approximations, not official platform rendering. Facebook's multi-image feed arrangement is previewed as a collage with separate full-size inspection. Instagram uses a navigable image carousel. There are no invented likes, reach or follower counts. LinkedIn rendering is preview-only while API approval remains pending.
+
+Portrait uploads use 1080 x 1350 (4:5); square/landscape inputs use 1080 square with containment. Images are never silently cropped by the app. Prepared image packs can be imported through the protected owner form, with topic and slide metadata for recommendations. Pack imports never approve, schedule or publish posts.
+
+The owner's newer instruction permits occasional text-led statements. Facebook supports an explicitly selected text-led format with no images; Instagram still requires media. The legacy text publisher remains retired: all new Facebook text-led posts go through the same visual-review and exact-approval workflow.

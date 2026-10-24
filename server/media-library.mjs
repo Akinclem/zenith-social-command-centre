@@ -5,7 +5,7 @@ export async function prepareImage(bytes){
  if(!Buffer.isBuffer(bytes)||bytes.length<8||bytes.length>3*1024*1024)throw Error('Choose a JPEG, PNG or WebP image up to 3 MB');
  const image=sharp(bytes,{limitInputPixels:40000000,failOn:'warning',animated:false});const m=await image.metadata();
  if(!['jpeg','png','webp'].includes(m.format)||(m.pages||1)>1)throw Error('Only still JPEG, PNG or WebP images are supported');
- const output=await image.autoOrient().flatten({background:'#ffffff'}).resize(1080,1080,{fit:'contain',background:'#ffffff'}).jpeg({quality:88}).toBuffer();
+ const output=await image.autoOrient().flatten({background:'#ffffff'}).resize(1080,m.height>m.width?1350:1080,{fit:'contain',background:'#f8f5ee'}).jpeg({quality:88}).toBuffer();
  if(output.length>3*1024*1024)throw Error('Image is too large after preparation');return output;
 }
 const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY'};
@@ -35,7 +35,8 @@ export function mediaHandler({settings,owner,env,getStore,fetcher=fetch}){return
   const form=await bounded.formData();file=form.get('image');name=String(form.get('name')||file?.name||'Zenith image');}
   if(!file||typeof file.arrayBuffer!=='function')throw Error('Image required');
   const bytes=await prepareImage(Buffer.from(await file.arrayBuffer())),id=digest(bytes);
-  const manifest={id,sha256:id,owner:p.oid,name:name.trim().slice(0,120),mime:'image/jpeg',width:1080,height:1080,bytes:bytes.length,createdAt:new Date().toISOString()};
+  const dimensions=await sharp(bytes).metadata();
+  const manifest={id,sha256:id,owner:p.oid,name:name.trim().slice(0,120),mime:'image/jpeg',width:dimensions.width,height:dimensions.height,bytes:bytes.length,createdAt:new Date().toISOString()};
   await store.set('image/'+id,bytes,{onlyIfNew:true});await store.setJSON('asset/'+id,manifest,{onlyIfNew:true});
   return new Response(null,{status:303,headers:{...headers,Location:c.APP_ORIGIN+'/api/publishing/studio?uploaded=1'}});
  }catch{return new Response('The image could not be uploaded. Use a still JPEG, PNG or WebP up to 3 MB and try again.',{status:400,headers});}
