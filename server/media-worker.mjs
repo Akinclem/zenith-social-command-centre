@@ -22,7 +22,19 @@ export async function runMediaQueue({c,store,connection,appSecret,context,readIt
   if(Date.parse(j.scheduledAt)>now){let ready=true;for(let i=0;i<j.assets.length;i++)if(!await store.get('phase/'+j.id+'/image-'+i,{type:'json'}))ready=false;if(!isFB&&j.assets.length>1&&!await store.get('phase/'+j.id+'/carousel',{type:'json'}))ready=false;if(ready)continue;}
   const claimKey=isFB?'facebook-publication/'+digest([j.owner,connection.page,j.document.id]):'instagram-publication/'+digest([j.owner,connection.instagram,j.document.id]);
   const existing=await store.get(claimKey,{type:'json'});
-  if(existing&&existing.job!==j.id)return await finish(j,'duplicate-blocked');
+  if(existing&&existing.job!==j.id){
+   let allowed=false;
+   if(j.recoveryOf===existing.job){
+    const oldEnvelope=await store.get('queue/'+j.recoveryOf,{type:'json'});
+    const old=oldEnvelope?unseal(oldEnvelope,c):null;
+    const record=await store.get('recovery/'+j.recoveryOf,{type:'json'});
+    const lock=await store.get('phase/'+j.recoveryOf+'/publish/claim',{type:'json'});
+    const result=await store.get('result/'+j.recoveryOf,{type:'json'});
+    const receipt=await store.get('phase/'+j.recoveryOf+'/publish',{type:'json'});
+    allowed=!!old&&old.owner===j.owner&&old.document.id===j.document.id&&old.document.platform===j.document.platform&&!old.recoveryOf&&record?.job===j.id&&lock?.recovery===j.id&&result?.status==='reconciliation-required'&&!receipt;
+   }
+   if(!allowed)return await finish(j,'duplicate-blocked');
+  }
   const api=async(path,params={},method='GET')=>{
    const proof=createHmac('sha256',appSecret).update(connection.pageToken).digest('hex');const url=new URL('https://graph.facebook.com/'+metaConfig.version+'/'+path);
    const body=new URLSearchParams({...params,appsecret_proof:proof});if(method==='GET')url.search=body.toString();
