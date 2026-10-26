@@ -26,8 +26,13 @@ export async function runMediaQueue({c,store,connection,appSecret,context,readIt
   const api=async(path,params={},method='GET')=>{
    const proof=createHmac('sha256',appSecret).update(connection.pageToken).digest('hex');const url=new URL('https://graph.facebook.com/'+metaConfig.version+'/'+path);
    const body=new URLSearchParams({...params,appsecret_proof:proof});if(method==='GET')url.search=body.toString();
-   const r=await fetcher(url,{method,headers:{Authorization:'Bearer '+connection.pageToken,...(method==='POST'?{'Content-Type':'application/x-www-form-urlencoded'}:{})},...(method==='POST'?{body}:{}),redirect:'error',signal:AbortSignal.timeout(5000)});
-   if(!r.ok)throw Error('Meta request needs review');const data=await r.json();if(data.error)throw Error('Meta request needs review');return data;
+   // Meta may fetch a media URL while creating a container. Give preparation
+   // writes more time, within the scheduled function's execution window.
+   const preparation=method==='POST'&&(/\/(?:media|photos)$/.test(path));
+   const r=await fetcher(url,{method,headers:{Authorization:'Bearer '+connection.pageToken,...(method==='POST'?{'Content-Type':'application/x-www-form-urlencoded'}:{})},...(method==='POST'?{body}:{}),redirect:'error',signal:AbortSignal.timeout(preparation?10000:5000)});
+   const data=await r.json().catch(()=>null);
+   if(!r.ok||data?.error){const error=Object.assign(new Error('Meta request needs review'),{category:'meta-rejected',httpStatus:r.status});if(Number.isSafeInteger(data?.error?.code))error.metaCode=data.error.code;if(Number.isSafeInteger(data?.error?.error_subcode))error.metaSubcode=data.error.error_subcode;throw error;}
+   if(!data)throw Error('Meta response unavailable');return data;
   };
   // Live asset check on every phase. Read failures leave the queue untouched.
   const check=await api(connection.page,{fields:'id,instagram_business_account{id}'});
@@ -37,7 +42,7 @@ export async function runMediaQueue({c,store,connection,appSecret,context,readIt
    const key='phase/'+j.id+'/'+phase,receipt=await store.get(key,{type:'json'});if(receipt)return receipt;
    const claimed=await store.setJSON(key+'/claim',{at:now},{onlyIfNew:true});
    if(!claimed.modified){const old=await store.get(key+'/claim',{type:'json'});if(now-old.at>120000)await finish(j,'reconciliation-required');return null;}
-   try{const result=await api(path,params,'POST');if(!/^\d+(?:_\d+)?$/.test(result.id||''))throw Error('Invalid Meta response');const receipt={id:result.id,at:new Date(now).toISOString()};if(!(await store.setJSON(key,receipt,{onlyIfNew:true})).modified)throw Error('Receipt unavailable');return receipt;}catch{await finish(j,'reconciliation-required');return null;}
+   try{const result=await api(path,params,'POST');if(!/^\d+(?:_\d+)?$/.test(result.id||''))throw Error('Invalid Meta response');const receipt={id:result.id,at:new Date(now).toISOString()};if(!(await store.setJSON(key,receipt,{onlyIfNew:true})).modified)throw Error('Receipt unavailable');return receipt;}catch(e){const failure={phase,category:e?.category==='meta-rejected'?'meta-rejected':e?.name==='TimeoutError'||e?.name==='AbortError'?'timeout':'uncertain'};for(const field of ['httpStatus','metaCode','metaSubcode'])if(Number.isSafeInteger(e?.[field]))failure[field]=e[field];await finish(j,'reconciliation-required',{failure});return null;}
   };
   const ids=[];
   for(let i=0;i<j.assets.length;i++){
@@ -59,3 +64,4 @@ export async function runMediaQueue({c,store,connection,appSecret,context,readIt
  }
  return {status:'idle'};
 }
+

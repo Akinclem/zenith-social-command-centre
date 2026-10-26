@@ -21,7 +21,8 @@ export function publishingDiagnostics({settings,owner,env,getStore,unseal}){retu
    const priorResult=priorJob?await store.get('result/'+priorJob,{type:'json'}):null;
    const phaseNames=[...job.assets.map((_,i)=>'image-'+i),...(!isFB&&job.assets.length>1?['carousel']:[]),'publish'];
    const phases=[];for(const phase of phaseNames){const k='phase/'+job.id+'/'+phase,receipt=await store.get(k,{type:'json'}),claim=await store.get(k+'/claim',{type:'json'});phases.push({phase,state:receipt?'receipt-recorded':claim?'claim-without-receipt':'not-attempted',receiptId:receipt?.id??null});}
-   jobs.push({title:job.document.title,platform:job.document.platform,scheduledAt:job.scheduledAt,createdAt:job.createdAt,status:result?.status??(cancel?'cancelled':'queued'),resultAt:result?.at??null,globalClaim:!global?'none':global.job===job.id?'this-job':global.job?'another-job':'direct-publication',priorJobCancelled:!!priorCancel,priorJobResult:priorResult?.status??null,directReceiptRecorded:!!directReceipt,phases});
+   const f=result?.failure;const failure=f&&phaseNames.includes(f.phase)&&['meta-rejected','timeout','uncertain'].includes(f.category)?{phase:f.phase,category:f.category,...Object.fromEntries(['httpStatus','metaCode','metaSubcode'].filter(k=>Number.isSafeInteger(f[k])).map(k=>[k,f[k]]))}:null;
+   jobs.push({title:job.document.title,platform:job.document.platform,scheduledAt:job.scheduledAt,createdAt:job.createdAt,status:result?.status??(cancel?'cancelled':'queued'),resultAt:result?.at??null,globalClaim:!global?'none':global.job===job.id?'this-job':global.job?'another-job':'direct-publication',priorJobCancelled:!!priorCancel,priorJobResult:priorResult?.status??null,directReceiptRecorded:!!directReceipt,failure,phases});
   }
   return json({jobs});
  }catch{return json({error:'Diagnostics unavailable'},503);}
