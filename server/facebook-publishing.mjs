@@ -1,3 +1,4 @@
+import {isContentId} from './validation.mjs';
 // Authenticated manual publishing workflow.
 import {randomBytes,createHash,createHmac} from 'node:crypto';
 import {SignJWT,jwtVerify} from 'jose';
@@ -19,7 +20,7 @@ export function facebookPublishingHandler({settings,owner,env,getStore,readItems
  let ticket;
  if(req.method==='POST'){
   if(!req.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded'))return html('<p>Form submission required.</p>',415);
-  try{const raw=await req.text();if(Buffer.byteLength(raw)>32000)throw Error();const form=new URLSearchParams(raw);if(form.get('confirm')!=='publish')throw Error();ticket=(await jwtVerify(form.get('ticket')||'',key,{algorithms:['HS256'],issuer:c.APP_ORIGIN,audience:'zenith-facebook-publication'})).payload;if(ticket.kind!=='facebook-publication'||ticket.oid!==p.oid||typeof ticket.nonce!=='string'||!/^ZSC-\d{2}-FA$/.test(ticket.id))throw Error();}catch{return html('<p>Confirmation is missing, expired or invalid. Review the current draft again.</p>',400);}
+  try{const raw=await req.text();if(Buffer.byteLength(raw)>32000)throw Error();const form=new URLSearchParams(raw);if(form.get('confirm')!=='publish')throw Error();ticket=(await jwtVerify(form.get('ticket')||'',key,{algorithms:['HS256'],issuer:c.APP_ORIGIN,audience:'zenith-facebook-publication'})).payload;if(ticket.kind!=='facebook-publication'||ticket.oid!==p.oid||typeof ticket.nonce!=='string'||(!isContentId(ticket.id)||!ticket.id.endsWith('-FA')))throw Error();}catch{return html('<p>Confirmation is missing, expired or invalid. Review the current draft again.</p>',400);}
  }
  try{
   const rows=await readItems(p.oid),id=ticket?.id||new URL(req.url).searchParams.get('id');

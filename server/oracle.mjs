@@ -1,3 +1,6 @@
+import {DRAFT_STORE,listImportedDrafts,updateImportedDraft} from './imported-drafts.mjs';
+import {isImportedId} from './validation.mjs';
+const importedStore=()=>getStore({name:DRAFT_STORE,consistency:'strong',region:'eu-central-1'});
 import oracledb from 'oracledb';
 import {getStore} from '@netlify/blobs';
 let poolPromise;
@@ -11,5 +14,5 @@ export async function connection(env){
  })().catch(e=>{poolPromise=undefined;throw e;});
  const c=await(await poolPromise).getConnection();c.callTimeout=15000;return c;
 }
-export async function readContent(c,oid){const r=await c.execute('begin social_owner.social_api.read_content(:owner, :result); end;',{owner:oid,result:{dir:oracledb.BIND_OUT,type:oracledb.CLOB}});const lob=r.outBinds.result;try{return JSON.parse(await lob.getData());}finally{await lob.close();}}
-export async function writeContent(c,oid,item,revision){const r=await c.execute('begin social_owner.social_api.write_content(:owner,:id,:document,:expected,:next_revision,:saved); end;',{owner:oid,id:item.id,document:{val:JSON.stringify(item),type:oracledb.CLOB},expected:revision,next_revision:{dir:oracledb.BIND_OUT,type:oracledb.NUMBER},saved:{dir:oracledb.BIND_OUT,type:oracledb.CLOB}},{autoCommit:false});const lob=r.outBinds.saved;try{const document=JSON.parse(await lob.getData());await c.commit();return {document,revision:r.outBinds.next_revision};}catch(e){await c.rollback();throw e;}finally{await lob.close();}}
+export async function readContent(c,oid){const r=await c.execute('begin social_owner.social_api.read_content(:owner, :result); end;',{owner:oid,result:{dir:oracledb.BIND_OUT,type:oracledb.CLOB}});const lob=r.outBinds.result;try{return [...JSON.parse(await lob.getData()),...await listImportedDrafts(importedStore(),oid)];}finally{await lob.close();}}
+export async function writeContent(c,oid,item,revision){if(isImportedId(item.id))return updateImportedDraft(importedStore(),oid,item,revision);const r=await c.execute('begin social_owner.social_api.write_content(:owner,:id,:document,:expected,:next_revision,:saved); end;',{owner:oid,id:item.id,document:{val:JSON.stringify(item),type:oracledb.CLOB},expected:revision,next_revision:{dir:oracledb.BIND_OUT,type:oracledb.NUMBER},saved:{dir:oracledb.BIND_OUT,type:oracledb.CLOB}},{autoCommit:false});const lob=r.outBinds.saved;try{const document=JSON.parse(await lob.getData());await c.commit();return {document,revision:r.outBinds.next_revision};}catch(e){await c.rollback();throw e;}finally{await lob.close();}}
