@@ -124,6 +124,7 @@ export async function runYoutubeQueue({store,c,fetcher=fetch,now=Date.now,limitM
     else if(v.status.privacyStatus==='public')s.status='published';
     else if(j.meta.mode==='private'&&v.status.uploadStatus==='processed')s.status='verified-private';
     else if(j.meta.publishAt&&now()>Date.parse(j.meta.publishAt)+10*60000){s.status='check-required';s.error='Scheduled time passed but video is not public. Check YouTube Studio.';}
+    else if(j.meta.publishAt&&v.status.uploadStatus==='processed'&&(!v.status.publishAt||Date.parse(v.status.publishAt)!==Date.parse(j.meta.publishAt))){s.status='check-required';s.error='YouTube has not retained the approved publish time. Check the video in Studio.';}
     else s.status=v.status.publishAt?'scheduled-in-youtube':'private-processing';
     await save(stateKey,s);handled++;continue;
    }
@@ -132,7 +133,7 @@ export async function runYoutubeQueue({store,c,fetcher=fetch,now=Date.now,limitM
     if(j.meta.publishAt&&Date.parse(j.meta.publishAt)<now()+30*60000){await save(stateKey,{status:'check-required',error:'Schedule too close or missed. No upload started. Create a new submission.'});continue;}
     const cr=await call('https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true');if(!cr.ok)throw Error('Channel access failed.');matchChannel(await cr.json());
     if(!(await store.set(base+'start-or-cancel','started',{onlyIfNew:true})).modified)continue;
-    await save(stateKey,{status:'starting-upload'});
+    s={status:'starting-upload'};await save(stateKey,s);
     const status={privacyStatus:'private',selfDeclaredMadeForKids:j.meta.kids,containsSyntheticMedia:j.meta.synthetic};if(j.meta.publishAt)status.publishAt=j.meta.publishAt;
     const r=await call('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status&notifySubscribers=false',{method:'POST',headers:{'Content-Type':'application/json','X-Upload-Content-Type':'video/mp4','X-Upload-Content-Length':String(j.size)},body:JSON.stringify({snippet:{title:j.meta.title,description:j.meta.description,categoryId:'22'},status})});
     if(!r.ok){await save(stateKey,{status:'check-required',error:'YouTube rejected upload initiation. Inspect Studio and connection. No automatic retry.'});continue;}
@@ -153,7 +154,7 @@ export async function runYoutubeQueue({store,c,fetcher=fetch,now=Date.now,limitM
     s.status='uploading';s.bytes=offset+b.byteLength;await save(stateKey,s);
    }
    handled++;
-  }catch(e){await save(stateKey,{...s,status:/integrity|mismatch|offset|session needs/.test(e.message)?'check-required':s.session?'uploading':s.videoId?'uploaded-checking':'check-required',error:e.message||'Check required',checkedAt:new Date(now()).toISOString()});}
+  }catch(e){await save(stateKey,{...s,status:/integrity|mismatch|offset|session needs/.test(e.message)?'check-required':s.session?'uploading':s.videoId?'uploaded-checking':s.status==='starting-upload'?'check-required':'waiting-for-connection',error:e.message||'Check required',checkedAt:new Date(now()).toISOString()});}
  }
  return {status:'running',handled};
 }
