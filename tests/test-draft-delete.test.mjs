@@ -25,8 +25,10 @@ test('endpoint requires owner, same origin, JSON and an exact request',async()=>
  const s=memoryStore(),d=doc();await createImportedDraft(s,'owner',d,'hash');
  const make=(auth=true)=>testDraftDeleteHandler({settings:()=>({APP_ORIGIN:'https://example.test'}),owner:async()=>{if(!auth)throw Error();return {oid:'owner'};},env:()=>'',getStore:()=>s});
  const req=(origin,body)=>new Request('https://example.test/api/content/test-draft-delete',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)});
- assert.equal((await make(false)(req('https://example.test',{id:d.id,revision:1}))).status,401);
- assert.equal((await make()(req('https://evil.test',{id:d.id,revision:1}))).status,403);
- assert.equal((await make()(req('https://example.test',{id:d.id,revision:1,extra:1}))).status,400);
- assert.equal((await make()(req('https://example.test',{id:d.id,revision:1}))).status,200);
+ const production={deploy:{context:'production'}};
+ assert.equal((await make(false)(req('https://example.test',{id:d.id,revision:1}),production)).status,401);
+ assert.equal((await make()(req('https://example.test',{id:d.id,revision:1}),{deploy:{context:'deploy-preview'}})).status,403);
+ assert.equal((await make()(req('https://evil.test',{id:d.id,revision:1}),production)).status,403);
+ assert.equal((await make()(req('https://example.test',{id:d.id,revision:1,extra:1}),production)).status,400);
+ assert.equal((await make()(req('https://example.test',{id:d.id,revision:1}),production)).status,200);
 });

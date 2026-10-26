@@ -1,9 +1,10 @@
 import {deleteTestDraft,DRAFT_STORE} from './imported-drafts.mjs';
 import {sameOrigin} from './validation.mjs';
-export function testDraftDeleteHandler({settings,owner,env,getStore}){return async req=>{
+export function testDraftDeleteHandler({settings,owner,env,getStore}){return async (req,context)=>{
  const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
  let config,person;
  try{config=settings(env);person=await owner(req,config);}catch{return json({error:'Owner sign-in required'},401);}
+ if(context?.deploy?.context!=='production')return json({error:'Production only'},403);
  if(req.method!=='POST')return json({error:'Method not allowed'},405);
  if(!sameOrigin(req,config.APP_ORIGIN))return json({error:'Origin rejected'},403);
  if(!req.headers.get('content-type')?.startsWith('application/json'))return json({error:'JSON required'},415);
