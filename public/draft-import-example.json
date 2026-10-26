@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "package_id": "replace-with-a-unique-content-batch-id",
+  "items": [
+    {
+      "key": "morning-text",
+      "platform": "Facebook",
+      "title": "Example text draft",
+      "caption": "Replace this sample with the caption you want reviewed.",
+      "date": "2026-11-03",
+      "time": "08:00",
+      "risk": "AMBER",
+      "source": "Add checkable sources or identify this as original company commentary.",
+      "slides": []
+    }
+  ]
+}

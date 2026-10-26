@@ -2,10 +2,10 @@
 import {useEffect,useState} from 'react';
 import {renderPlatformPreview} from '../server/platform-preview.mjs';
 type Asset={id:string;name:string;width:number;height:number;topic?:string;slide?:number};
-type Draft={id:string;title:string;caption:string;platform:string;date:string;time:string};
+type Draft={id:string;title:string;caption:string;platform:string;date:string;time:string;asset_ids?:string[]};
 export default function PostPreview({document,saved,onSave}:{document:Draft;saved:boolean;onSave:()=>void}){
  const [assets,setAssets]=useState<Asset[]>([]),[chosen,setChosen]=useState<string[]>([]),[view,setView]=useState(document.platform),[error,setError]=useState(''),[size,setSize]=useState('mobile');
- useEffect(()=>{let active=true;fetch('/api/publishing/catalog',{credentials:'same-origin',cache:'no-store'}).then(async r=>{if(!r.ok)throw Error('Sign in to load your private media library.');const data=await r.json();if(!active)return;setAssets(data.assets);const suggested=data.assets.filter((a:Asset)=>a.topic===document.id.split('-')[1]).sort((a:Asset,b:Asset)=>(a.slide||0)-(b.slide||0));setChosen(suggested.slice(0,10).map((a:Asset)=>a.id));}).catch(e=>active&&setError(e.message));return()=>{active=false;};},[document.id]);
+ useEffect(()=>{let active=true;fetch('/api/publishing/catalog'+(document.asset_ids?.length?'?ids='+document.asset_ids.join(','):''),{credentials:'same-origin',cache:'no-store'}).then(async r=>{if(!r.ok)throw Error('Sign in to load your private media library.');const data=await r.json();if(!active)return;setAssets(data.assets);const suggested=data.assets.filter((a:Asset)=>a.topic===document.id.split('-')[1]).sort((a:Asset,b:Asset)=>(a.slide||0)-(b.slide||0));setChosen(document.asset_ids??suggested.slice(0,10).map((a:Asset)=>a.id));}).catch(e=>active&&setError(e.message));return()=>{active=false;};},[document.id]);
  const selected=chosen.map(id=>assets.find(a=>a.id===id)).filter((a):a is Asset=>!!a);
  function move(index:number,delta:number){const to=index+delta;if(to<0||to>=chosen.length)return;const next=[...chosen];[next[index],next[to]]=[next[to],next[index]];setChosen(next);}
  const canPreview=view!=='Instagram'||selected.length>0;
