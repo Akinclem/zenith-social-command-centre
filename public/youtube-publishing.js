@@ -1,0 +1,10 @@
+(()=>{'use strict';const form=document.querySelector('#upload'),file=document.querySelector('#file'),preview=document.querySelector('#local-preview');let local;
+if(file)file.addEventListener('change',()=>{if(local)URL.revokeObjectURL(local);if(file.files[0]){local=URL.createObjectURL(file.files[0]);preview.src=local;preview.hidden=false;}});
+if(form)form.addEventListener('submit',async e=>{e.preventDefault();const f=file.files[0],progress=document.querySelector('#progress'),button=document.querySelector('#upload-button');if(!f||f.size>256*1024*1024){progress.textContent='Choose an MP4 up to 256 MiB.';return;}button.disabled=true;file.disabled=true;let busy=true;const warn=e=>{if(busy){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',warn);
+const send=async(url,body)=>{const r=await fetch(url,{method:'POST',body,credentials:'same-origin'});const data=await r.json();if(!r.ok)throw Error(data.error||'Upload failed. Sign in and try again.');return data;};
+try{progress.textContent='Preparing upload…';const created=await send('/api/publishing/youtube?action=create',new URLSearchParams({name:f.name,size:String(f.size),type:'video/mp4'}));
+for(let i=0,n=Math.ceil(f.size/created.chunkSize);i<n;i++){await send('/api/publishing/youtube?action=chunk&id='+created.id+'&index='+i,f.slice(i*created.chunkSize,Math.min(f.size,(i+1)*created.chunkSize)));progress.textContent='Uploaded '+Math.round((i+1)/n*100)+'%. Keep this page open.';}
+const sealed=await send('/api/publishing/youtube?action=seal&id='+created.id,new URLSearchParams());busy=false;window.location.assign(sealed.url);
+}catch(error){progress.textContent=error.message;button.disabled=false;file.disabled=false;}finally{busy=false;window.removeEventListener('beforeunload',warn);}});
+const mode=document.querySelector('#mode'),schedule=document.querySelector('#schedule');if(mode){const toggle=()=>{schedule.hidden=mode.value!=='scheduled';schedule.querySelectorAll('input').forEach(i=>i.required=mode.value==='scheduled');};mode.addEventListener('change',toggle);toggle();}
+})();
