@@ -1,3 +1,4 @@
+import {youtubePage,renderHub,renderLibrary,renderUpload,renderVideo,renderReview,renderSettings} from './youtube-publishing-ui.mjs';
 import {randomUUID,createHash} from 'node:crypto';
 import {encrypt,decrypt,channelId,matchChannel} from './youtube-connection.mjs';
 import {testClip} from './youtube-test-clip.mjs';
@@ -8,7 +9,7 @@ const hash=b=>createHash('sha256').update(b).digest('hex');
 const esc=s=>String(s??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Frame-Options':'DENY'};
 const json=(data,status=200)=>Response.json(data,{status,headers});
-function page(body,status=200){return new Response(`<!doctype html><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>YouTube publishing | Zenith</title><link rel="stylesheet" href="/youtube-publishing.css"><script src="/youtube-publishing.js" defer></script><main><a href="/">Command Centre</a> · <a href="${root}">YouTube publishing</a> · <a href="/api/social/youtube/status">Connection</a><h1>YouTube publishing</h1>${body}</main></html>`,{status,headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src 'self' blob:; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"}});}
+const page=youtubePage;
 const redirect=id=>new Response(null,{status:303,headers:{...headers,Location:root+'?id='+id}});
 export function metadata(f,now=Date.now()){
  const title=String(f.get('title')||'').trim(),description=String(f.get('description')||'').trim(),mode=f.get('mode');
@@ -71,7 +72,7 @@ export function youtubePublishing({settings,owner,env,getStore,fetcher=fetch}){r
    if(await store.get(prefix+j.id+'/approved',{type:'json'}))throw Error('This video was already approved. Use YouTube Studio to change an accepted schedule.');
    const f=await req.formData(),snapshot={...decrypt(manifest,c),meta:metadata(f)};snapshot.digest=approvalHash(snapshot);
    await store.setJSON(prefix+j.id+'/review/'+snapshot.digest,encrypt(snapshot,c),{onlyIfNew:true});
-   return page(`<section><h2>Review exact submission</h2><video controls preload="metadata" src="${root}?action=preview&id=${j.id}"></video><h3>${esc(snapshot.meta.title)}</h3><pre>${esc(snapshot.meta.description)}</pre><p><b>${snapshot.meta.mode==='private'?'Private upload only':'Public publication: '+esc(new Date(snapshot.meta.publishAt).toLocaleString('en-GB',{timeZone:'Europe/London'}))+' Europe/London'}</b></p><p>Made for children: ${snapshot.meta.kids?'Yes':'No'} · Realistic altered or synthetic content: ${snapshot.meta.synthetic?'Yes':'No'}</p><p>Channel: @zenithassurecaregroup. Subscriber notifications are off. Once the upload starts, manage changes or cancellation in YouTube Studio. The Command Centre cannot cancel a schedule already accepted by YouTube.</p><form method="post" action="${root}?action=approve&id=${j.id}"><input type="hidden" name="digest" value="${snapshot.digest}"><label><input type="checkbox" name="approve" value="yes" required> I have watched this exact video, checked rights and any care recipient consent, and approve the title, description, audience and visibility above.</label><button>Approve ${snapshot.meta.mode==='private'?'private upload':'public schedule'}</button></form><a href="${root}?id=${j.id}">Back to edit before approval</a></section>`);
+   return page(renderReview(snapshot));
   }
   if(action==='approve'&&req.method==='POST'){
    const j=await load(),f=await req.formData(),digest=String(f.get('digest')||'');if(f.get('approve')!=='yes'||!/^\w{64}$/.test(digest))throw Error('Approve the exact review first.');
@@ -86,15 +87,24 @@ export function youtubePublishing({settings,owner,env,getStore,fetcher=fetch}){r
    if(!result.modified)return page('<p>Upload has already started or this video was cancelled. Open YouTube Studio to change or cancel any accepted schedule.</p><a href="https://studio.youtube.com/channel/'+channelId+'/videos">Open YouTube Studio</a>',409);
    return redirect(j.id);
   }
+  const loadVideo=async draft=>{
+   const base=prefix+draft.id+'/',[ready,approved,state,lock]=await Promise.all([store.get(base+'manifest',{type:'json'}),store.get(base+'approved',{type:'json'}),store.get(base+'state',{type:'json'}),store.get(base+'start-or-cancel')]);
+   return {draft,ready:!!ready,approved:approved?decrypt(approved,c):null,state:state?decrypt(state,c):{},lock,channel:channelId};
+  };
   if(id){
-   const j=await load(),ready=await store.get(prefix+j.id+'/manifest',{type:'json'}),approved=await store.get(prefix+j.id+'/approved',{type:'json'}),state=await store.get(prefix+j.id+'/state',{type:'json'}),lock=await store.get(prefix+j.id+'/start-or-cancel');
-   const s=state?decrypt(state,c):{},a=approved?decrypt(approved,c):null;
-   return page(`<section><h2>${esc(a?.meta.title||j.name)}</h2><p>${esc(s.status||(lock==='cancelled'?'cancelled':a?'Approved, waiting for upload':ready?'Ready for review':'Upload incomplete'))}</p>${s.error?`<p>${esc(s.error)}</p>`:''}${s.videoId?`<p><a class="button" href="https://studio.youtube.com/video/${esc(s.videoId)}/edit">Manage video and schedule in YouTube Studio</a></p><p>Visibility: ${esc(s.privacy)}. Processing: ${esc(s.processing||'checking')}. ${s.publishAt?'YouTube publish time: '+esc(s.publishAt):''}</p>`:''}${a?`<h3>Approved details</h3><pre>${esc(a.meta.description)}</pre><p>${a.meta.mode==='private'?'Private only':'Public at '+esc(new Date(a.meta.publishAt).toLocaleString('en-GB',{timeZone:'Europe/London'}))+' Europe/London'}</p>`:''}${ready?`<video controls preload="metadata" src="${root}?action=preview&id=${j.id}"></video>`:''}${ready&&!a&&lock!=='cancelled'?`<form method="post" action="${root}?action=review&id=${j.id}"><label>Title<input name="title" maxlength="100" value="${j.name==='Private regular-workflow test.mp4'?'Zenith private regular upload workflow test':''}" required></label><label>Description<textarea name="description" maxlength="5000" rows="7"></textarea></label><label>Audience<select name="kids" required><option value="">Choose</option><option value="no">Not made for children</option><option value="yes">Made for children</option></select></label><label>Realistic altered or synthetic content<select name="synthetic" required><option value="">Choose</option><option value="no">No</option><option value="yes">Yes</option></select></label><label>Visibility<select name="mode" id="mode"><option value="private">Private upload</option><option value="scheduled">Schedule public publication</option></select></label><fieldset id="schedule"><legend>Europe/London time, at least three hours ahead</legend><label>Date<input type="date" name="date"></label><label>Time<input type="time" name="time"></label></fieldset><button>Review video and publication details</button></form>`:''}${!s.videoId&&lock!=='cancelled'?`<form method="post" action="${root}?action=cancel&id=${j.id}"><button class="secondary">Cancel before upload starts</button></form>`:''}<p><a href="${root}?id=${j.id}">Refresh delivery status</a></p></section>`);
+   const v=await loadVideo(await load());let editMeta=null;
+   const digest=url.searchParams.get('review');
+   if(/^[a-f0-9]{64}$/.test(digest||'')){const record=await store.get(prefix+id+'/review/'+digest,{type:'json'});if(record){const review=decrypt(record,c);if(review.owner===p.oid)editMeta=review.meta;}}
+   return page(renderVideo(v,url.searchParams.get('view')==='edit',editMeta));
   }
-  const entries=await store.list({prefix}),ids=entries.blobs.filter(x=>x.key.endsWith('/draft')).map(x=>x.key.split('/')[1]),items=[];
-  for(const vid of ids.slice(-100).reverse()){const d=decrypt(await store.get(prefix+vid+'/draft',{type:'json'}),c);if(d.owner===p.oid)items.push(`<li><a href="${root}?id=${vid}">${esc(d.name)}</a> · ${esc(d.createdAt)}</li>`);}
-  const health=await store.get('youtube-worker-health',{type:'json'});
-  return page(`<section><h2>Upload a video</h2><p>MP4, up to 256 MiB. Keep this page open until upload completes. Videos remain private until you approve a public schedule. Choose a time at least three hours ahead.</p><form id="upload"><label>Video<input type="file" id="file" accept="video/mp4,.mp4" required></label><video id="local-preview" controls hidden></video><button id="upload-button">Upload for review</button><p id="progress" role="status"></p></form></section><details><summary>Technical connection test</summary><p>Prepare a ten-second silent colour card, then review and approve a private upload through this same delivery workflow.</p><form method="post" action="${root}?action=prepare-test"><button>Prepare private workflow test</button></form></details><section><h2>Your videos</h2><ul>${items.join('')||'<li>No videos uploaded yet.</li>'}</ul><p>Upload worker: ${esc(health?.status||'Awaiting first run')} ${esc(health?.at||'')}</p><p>YouTube publishes accepted schedules even if the Command Centre is offline. Change or cancel an accepted schedule in <a href="https://studio.youtube.com/channel/${channelId}/videos">YouTube Studio</a>. If Google authorisation expires, reconnect from Connection.</p></section>`);
+  const view=url.searchParams.get('view')||'home';
+  if(view==='upload')return page(renderUpload());
+  if(view==='settings')return page(renderSettings(await store.get('youtube-worker-health',{type:'json'})));
+  const entries=await store.list({prefix}),ids=entries.blobs.filter(x=>x.key.endsWith('/draft')).map(x=>x.key.split('/')[1]),videos=[];
+  for(const vid of ids){const draft=decrypt(await store.get(prefix+vid+'/draft',{type:'json'}),c);if(draft.owner===p.oid)videos.push(await loadVideo(draft));}
+  videos.sort((a,b)=>b.draft.createdAt.localeCompare(a.draft.createdAt));
+  if(view==='library'||view==='schedules')return page(renderLibrary(videos,view==='schedules'));
+  return page(renderHub(videos));
  }catch(e){return action&&['create','chunk','seal'].includes(action)?json({error:e.message||'Check required'},400):page(`<p>${esc(e.message||'Check required')}</p><a href="${root}">Back to YouTube publishing</a>`,400);}
 };}
 
