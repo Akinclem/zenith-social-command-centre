@@ -106,7 +106,7 @@ export async function runYoutubeQueue({store,c,fetcher=fetch,now=Date.now,limitM
  if(!(await store.set(lease,'claimed',{onlyIfNew:true})).modified)return {status:'already-running'};
  const entries=await store.list({prefix}),jobs=entries.blobs.filter(x=>x.key.endsWith('/approved')).sort((a,b)=>a.key.localeCompare(b.key));let token;
  const access=async()=>token||=(await videoAccess(store,c,fetcher));
- const call=async(url,init={})=>fetcher(url,{...init,redirect:'error',signal:AbortSignal.timeout(8000),headers:{...init.headers,Authorization:'Bearer '+await access()}});
+ const call=async(url,init={})=>fetcher(url,{...init,redirect:'manual',signal:AbortSignal.timeout(8000),headers:{...init.headers,Authorization:'Bearer '+await access()}});
  const save=(key,s)=>store.setJSON(key,encrypt(s,c));
  let handled=0;
  for(const entry of jobs){
@@ -154,7 +154,7 @@ export async function runYoutubeQueue({store,c,fetcher=fetch,now=Date.now,limitM
     s.status='uploading';s.bytes=offset+b.byteLength;await save(stateKey,s);
    }
    handled++;
-  }catch(e){await save(stateKey,{...s,status:/integrity|mismatch|offset|session needs/.test(e.message)?'check-required':s.session?'uploading':s.videoId?'uploaded-checking':s.status==='starting-upload'?'check-required':'waiting-for-connection',error:e.message||'Check required',checkedAt:new Date(now()).toISOString()});}
+  }catch(e){await save(stateKey,{...s,status:/integrity|mismatch|offset|session needs/.test(e.message)?'check-required':s.session?'uploading':s.videoId?'uploaded-checking':s.status==='starting-upload'?'check-required':'waiting-for-connection',error:(e.message||'Check required')+(/^[A-Z_0-9]+$/.test(e.cause?.code||'')?' ('+e.cause.code+')':e.cause?.message==='unexpected redirect'?' (upload continuation response)':''),checkedAt:new Date(now()).toISOString()});}
  }
  return {status:'running',handled};
 }
