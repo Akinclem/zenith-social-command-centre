@@ -1,0 +1,28 @@
+import {digest} from './media-scheduling.mjs';
+import {metaConfig} from './meta-connection.mjs';
+
+// Read-only evidence for the authenticated owner. Never expose tokens, captions,
+// signed URLs, encrypted records, or permit a retry through this endpoint.
+export function publishingDiagnostics({settings,owner,env,getStore,unseal}){return async(req,context)=>{
+ const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+ let c,p;try{c=settings(env);p=await owner(req,c);}catch{return json({error:'Owner sign-in required'},401);}
+ if(context?.deploy?.context!=='production')return json({error:'Production only'},403);
+ if(req.method!=='GET')return json({error:'Method not allowed'},405);
+ try{
+  const store=getStore(env('ORACLE_SECRET_STORE')),entries=await store.list({prefix:'queue/'}),jobs=[];
+  for(const {key} of entries.blobs){
+   const job=unseal(await store.get(key,{type:'json'}),c);if(job.owner!==p.oid)continue;
+   const result=await store.get('result/'+job.id,{type:'json'}),cancel=await store.get('cancel/'+job.id,{type:'json'});
+   const isFB=job.document.platform==='Facebook';const target=isFB?metaConfig.pages[0]:metaConfig.instagram;
+   const globalKey=(isFB?'facebook-publication/':'instagram-publication/')+digest([p.oid,target,job.document.id]);
+   const global=await store.get(globalKey,{type:'json'}),directReceipt=await store.get(globalKey+'/receipt',{type:'json'});
+   const priorJob=global?.job&&global.job!==job.id?global.job:null;
+   const priorCancel=priorJob?await store.get('cancel/'+priorJob,{type:'json'}):null;
+   const priorResult=priorJob?await store.get('result/'+priorJob,{type:'json'}):null;
+   const phaseNames=[...job.assets.map((_,i)=>'image-'+i),...(!isFB&&job.assets.length>1?['carousel']:[]),'publish'];
+   const phases=[];for(const phase of phaseNames){const k='phase/'+job.id+'/'+phase,receipt=await store.get(k,{type:'json'}),claim=await store.get(k+'/claim',{type:'json'});phases.push({phase,state:receipt?'receipt-recorded':claim?'claim-without-receipt':'not-attempted',receiptId:receipt?.id??null});}
+   jobs.push({title:job.document.title,platform:job.document.platform,scheduledAt:job.scheduledAt,createdAt:job.createdAt,status:result?.status??(cancel?'cancelled':'queued'),resultAt:result?.at??null,globalClaim:!global?'none':global.job===job.id?'this-job':global.job?'another-job':'direct-publication',priorJobCancelled:!!priorCancel,priorJobResult:priorResult?.status??null,directReceiptRecorded:!!directReceipt,phases});
+  }
+  return json({jobs});
+ }catch{return json({error:'Diagnostics unavailable'},503);}
+};}
