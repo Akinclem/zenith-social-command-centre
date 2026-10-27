@@ -13,7 +13,7 @@ export function publishingDiagnostics({settings,owner,env,getStore,unseal,readIt
   for(let offset=0;offset<entries.blobs.length;offset+=4){
   await Promise.all(entries.blobs.slice(offset,offset+4).map(async({key})=>{
    const job=unseal(await store.get(key,{type:'json'}),c);if(job.owner!==p.oid)return;
-   const [result,cancel]=await Promise.all([store.get('result/'+job.id,{type:'json'}),store.get('cancel/'+job.id,{type:'json'})]);
+   const [originalResult,cancel,reconciled]=await Promise.all([store.get('result/'+job.id,{type:'json'}),store.get('cancel/'+job.id,{type:'json'}),store.get('reconciled/'+job.id,{type:'json'})]);const result=reconciled||originalResult;
    const isFB=job.document.platform==='Facebook';const target=isFB?metaConfig.pages[0]:metaConfig.instagram;
    const globalKey=(isFB?'facebook-publication/':'instagram-publication/')+digest([p.oid,target,job.document.id]);
    const [global,directReceipt]=await Promise.all([store.get(globalKey,{type:'json'}),store.get(globalKey+'/receipt',{type:'json'})]);

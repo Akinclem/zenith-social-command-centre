@@ -38,10 +38,10 @@ export async function runMediaQueue({c,store,connection,appSecret,context,readIt
   const api=async(path,params={},method='GET')=>{
    const proof=createHmac('sha256',appSecret).update(connection.pageToken).digest('hex');const url=new URL('https://graph.facebook.com/'+metaConfig.version+'/'+path);
    const body=new URLSearchParams({...params,appsecret_proof:proof});if(method==='GET')url.search=body.toString();
-   // Meta may fetch a media URL while creating a container. Give preparation
-   // writes more time, within the scheduled function's execution window.
-   const preparation=method==='POST'&&(/\/(?:media|photos)$/.test(path));
-   const r=await fetcher(url,{method,headers:{Authorization:'Bearer '+connection.pageToken,...(method==='POST'?{'Content-Type':'application/x-www-form-urlencoded'}:{})},...(method==='POST'?{body}:{}),redirect:'error',signal:AbortSignal.timeout(preparation?10000:5000)});
+   // Media preparation and final publication can both outlast five seconds.
+   // Preserve durable claims: a timeout never permits an automatic write retry.
+   const writeRequest=method==='POST';
+   const r=await fetcher(url,{method,headers:{Authorization:'Bearer '+connection.pageToken,...(method==='POST'?{'Content-Type':'application/x-www-form-urlencoded'}:{})},...(method==='POST'?{body}:{}),redirect:'error',signal:AbortSignal.timeout(writeRequest?10000:5000)});
    const data=await r.json().catch(()=>null);
    if(!r.ok||data?.error){const error=Object.assign(new Error('Meta request needs review'),{category:'meta-rejected',httpStatus:r.status});if(Number.isSafeInteger(data?.error?.code))error.metaCode=data.error.code;if(Number.isSafeInteger(data?.error?.error_subcode))error.metaSubcode=data.error.error_subcode;throw error;}
    if(!data)throw Error('Meta response unavailable');return data;
