@@ -1,5 +1,6 @@
 import {createHmac} from 'node:crypto';
 import {unseal,metaConfig} from './meta-connection.mjs';
+import {loadLinkedIn,connectionSummary,linkedinApi} from './linkedin-connection.mjs';
 const count=n=>Number.isSafeInteger(n)&&n>=0?n:null;
 const sum=values=>values.every(n=>n!==null)?values.reduce((a,b)=>a+b,0):null;
 function safeUrl(value){try{const u=new URL(value);return u.protocol==='https:'&&['facebook.com','www.facebook.com','instagram.com','www.instagram.com'].includes(u.hostname)&&!u.search&&!u.username&&!u.password?u.href:null;}catch{return null;}}
@@ -18,7 +19,10 @@ export function postPerformance({settings,owner,env,getStore,fetcher=fetch}){ret
    read('Facebook',connection.page+'/published_posts','id,message,created_time,permalink_url,reactions.limit(0).summary(true),comments.limit(0).summary(true),shares','id,message,created_time,permalink_url'),
    read('Instagram',connection.instagram+'/media','id,caption,timestamp,permalink,like_count,comments_count','id,caption,timestamp,permalink')
   ]);
-  for(const [name,status] of [['LinkedIn','pending'],['TikTok','paused'],['YouTube','paused']])platforms.push({name,status,posts:null,reactions:null,comments:null,shares:null,recent:[]});
+  let linked={name:'LinkedIn',status:'not-connected',posts:null,reactions:null,comments:null,shares:null,recent:[]};
+  try{const conn=await loadLinkedIn(getStore(env('ORACLE_SECRET_STORE')),'linkedin-token.enc',c,p.oid);if(connectionSummary(conn).authorised){const data=await linkedinApi(conn.token,fetcher)('/posts?q=author&author='+encodeURIComponent(conn.organization)+'&count=25&sortBy=LAST_MODIFIED');if(!Array.isArray(data.elements))throw Error();const recent=data.elements.filter(x=>x.author===conn.organization&&x.lifecycleState==='PUBLISHED').map(x=>({id:x.id,caption:String(x.commentary||'Company update').slice(0,180),at:Number.isFinite(x.publishedAt)?new Date(x.publishedAt).toISOString():null,url:/^urn:li:(share|ugcPost):\d+$/.test(x.id||'')?'https://www.linkedin.com/feed/update/'+encodeURIComponent(x.id)+'/':null,reactions:null,comments:null,shares:null}));linked={...linked,status:'live',posts:recent.length,recent};}}catch{}
+  platforms.push(linked);
+  for(const [name,status] of [['TikTok','paused'],['YouTube','paused']])platforms.push({name,status,posts:null,reactions:null,comments:null,shares:null,recent:[]});
   return json({fetchedAt:new Date().toISOString(),scope:'Latest 25 posts per channel',platforms});
  }catch{return json({error:'Performance connection unavailable'},503);}
 };}

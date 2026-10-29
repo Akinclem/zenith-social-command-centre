@@ -1,0 +1,15 @@
+# LinkedIn publishing
+
+The developer app is 266652042, client 78sfjqrcnuop7y. The only permitted publisher is Zenith Assure Care Group Limited, organization 146767365, verified against its live administrator page on 29 October 2026. Personal profiles and same-named companies are rejected.
+
+1. Add `https://socials.zenithassurecaregroup.com/api/social/linkedin/callback` as the app's redirect URL.
+2. Open `/api/social/linkedin/setup` while signed into the Command Centre as its Microsoft owner. Enter the existing client secret privately. The app stores authenticated encrypted ciphertext in its existing private connection store.
+3. Authorise LinkedIn's organization discovery, read and publication scopes. The callback checks signed state, the owner session, replay protection, the exact organization and approved administrator access. Tokens expire and need reauthorisation; no perpetual refresh is assumed.
+4. The Connections panel becomes Authorised after verification. Use the connection page to check live access. The sidebar and each saved LinkedIn draft link to LinkedIn Publishing.
+5. Review a single saved draft or the matching Meta backlog. Backlog evidence consists of successful saved Meta receipts and exact caption matches among up to 100 recent published posts per Meta channel. Missing evidence is not guessed. Confirm any older or externally created posts separately.
+6. Approval saves GREEN, the exact ordered image IDs and approved status while preserving proposed calendar dates. It creates immediate-delivery jobs, not a future schedule. The owner explicitly approves the preview before a new regular post enters delivery. Clement's 29 October catch-up authorization covers the previously published matching Meta topics.
+7. Delivery uploads one image or checks one image per step. The queue advances every minute, and the delivery screen can advance it immediately. Final duplicate discovery reads at most one 100-post page per step and stops after 1,000 candidates if a manual check is needed. Approval is reread immediately before claiming final publication.
+8. An initialized image URL is saved before upload. Interrupted image PUTs may repeat safely against that same unused asset. Reapproving edited or preparation-blocked content creates a fresh approval generation. A durable organization/draft publication claim prevents a second public post across every generation. Published and uncertain final writes cannot be reset or retried automatically.
+9. A receipt contains LinkedIn's post URN and a view link. An existing exact-caption native post is recorded instead of creating a duplicate; check its artwork manually if it was uploaded outside this workflow. Uncertain final outcomes require inspection of LinkedIn before any recovery.
+
+No Facebook or Instagram schedules are modified by this integration. The worker only operates on explicitly approved LinkedIn jobs. API version: 202609. Reference documentation: https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow and https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/multiimage-post-api?view=li-lms-2026-09 .
