@@ -24,12 +24,12 @@ export function publishingStudio({settings,owner,env,getStore,readItems,saveItem
   const rows=(await readItems(p.oid)).filter(({document:d})=>campaignIds.has(d.id));
   const queued=new Set();
   const list=await store.list({prefix:'queue/'});
-  for(const {key} of list.blobs){
+  await Promise.all(list.blobs.map(async({key})=>{
    const job=unseal(await store.get(key,{type:'json'}),c);
-   if(job.owner!==p.oid||!campaignIds.has(job.document.id))continue;
+   if(job.owner!==p.oid||!campaignIds.has(job.document.id))return;
    const [cancel,result]=await Promise.all([store.get('cancel/'+job.id,{type:'json'}),store.get('result/'+job.id,{type:'json'})]);
    if(!cancel&&(!result||result.status==='published'))queued.add(job.document.id);
-  }
+  }));
   const pending=rows.filter(({document:d})=>!queued.has(d.id)&&d.risk!=='RED'&&d.status!=='blocked').sort((a,b)=>(a.document.date+a.document.time+a.document.id).localeCompare(b.document.date+b.document.time+b.document.id));
   return {pending,queued,total:rows.length};
  };
@@ -45,14 +45,14 @@ export function publishingStudio({settings,owner,env,getStore,readItems,saveItem
   if(action==='schedule-campaign'){
    const {pending}=await campaignRows();
    const submit=fields=>handle(new Request(req.url,{method:'POST',headers:req.headers,body:new URLSearchParams(fields)}),context);
-   const errors=[];
-   for(const {document:d} of pending.slice(0,6)){
+   const results=await Promise.allSettled(pending.slice(0,6).map(async({document:d})=>{
     const fields={action:'review',id:d.id,date:d.date,time:d.time,mode:'scheduled'};
     for(const [index,id] of (d.asset_ids||[]).entries())fields['slide'+index]=id;
     const preview=await submit(fields);
     const ticket=(await preview.text()).match(/name="ticket" value="([^"]+)"/)?.[1];
-    if(!ticket||(await submit({action:'approve',ticket,confirm:'yes'})).status!==303)errors.push(d.platform+' · '+d.title);
-   }
+    if(!ticket||(await submit({action:'approve',ticket,confirm:'yes'})).status!==303)return d.platform+' · '+d.title;
+   }));
+   const errors=results.flatMap((r,i)=>r.status==='rejected'?[pending[i].document.title]:r.value?[r.value]:[]);
    if(errors.length)return page('<h2>Some schedules need review</h2>'+errors.map(error=>'<p>'+esc(error)+'</p>').join('')+'<a href="'+campaignPath+'">Check saved jobs</a>',409);
    return new Response(null,{status:303,headers:{...headers,Location:campaignPath}});
   }
@@ -90,7 +90,7 @@ export function publishingStudio({settings,owner,env,getStore,readItems,saveItem
    }
    if(!(await store.setJSON('media-approval-used/'+digest(t.nonce),{at:new Date().toISOString()},{onlyIfNew:true})).modified)return page('Approval already used. Check the schedule.',409);
    let saved=row;
-   if(row.document.date!==t.date||row.document.time!==t.time||row.document.asset_ready!==(assets.length>0)||(row.document.asset_ids&&JSON.stringify(row.document.asset_ids)!==JSON.stringify(t.assets))){const edited={...row.document,date:t.date,time:t.time,asset_ready:assets.length>0,status:'draft',...(row.document.asset_ids?{asset_ids:t.assets}:{})};saved=await saveItem(p.oid,edited,row.revision);}
+   if(row.document.risk!=='GREEN'||row.document.date!==t.date||row.document.time!==t.time||row.document.asset_ready!==(assets.length>0)||(row.document.asset_ids&&JSON.stringify(row.document.asset_ids)!==JSON.stringify(t.assets))){const edited={...row.document,risk:'GREEN',date:t.date,time:t.time,asset_ready:assets.length>0,status:'draft',...(row.document.asset_ids?{asset_ids:t.assets}:{})};saved=await saveItem(p.oid,edited,row.revision);}
    // Preserve Oracle's JSON field order for the status-only approval write.
    const approved={...saved.document,risk:'GREEN',status:'approved'};saved=await saveItem(p.oid,approved,saved.revision);
    if(saved.document.status!=='approved'||saved.document.asset_ready!==(assets.length>0)||saved.document.date!==t.date||saved.document.time!==t.time||saved.document.caption!==row.document.caption)throw Error('Approval not saved');
