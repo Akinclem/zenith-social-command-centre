@@ -58,7 +58,7 @@ export function publishingStudio({settings,owner,env,getStore,readItems,saveItem
    let saved=row;
    if(row.document.date!==t.date||row.document.time!==t.time||row.document.asset_ready!==(assets.length>0)||(row.document.asset_ids&&JSON.stringify(row.document.asset_ids)!==JSON.stringify(t.assets))){const edited={...row.document,date:t.date,time:t.time,asset_ready:assets.length>0,status:'draft',...(row.document.asset_ids?{asset_ids:t.assets}:{})};saved=await saveItem(p.oid,edited,row.revision);}
    // Preserve Oracle's JSON field order for the status-only approval write.
-   const approved={...saved.document,status:'approved'};saved=await saveItem(p.oid,approved,saved.revision);
+   const approved={...saved.document,risk:'GREEN',status:'approved'};saved=await saveItem(p.oid,approved,saved.revision);
    if(saved.document.status!=='approved'||saved.document.asset_ready!==(assets.length>0)||saved.document.date!==t.date||saved.document.time!==t.time||saved.document.caption!==row.document.caption)throw Error('Approval not saved');
    const job={owner:p.oid,document:saved.document,revision:saved.revision,assets,scheduledAt:t.scheduledAt,createdAt:new Date().toISOString()};if(old)job.recoveryOf=old.id;job.hash=approvalDigest(job.document,job.revision,assets,job.scheduledAt);job.id=digest(job.hash);
    if(old){
