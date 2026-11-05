@@ -1,3 +1,4 @@
+import {readMediaJobs} from './media-worker.mjs';
 import {isContentId} from './validation.mjs';
 import {renderPlatformPreview} from './platform-preview.mjs';
 import {randomBytes} from 'node:crypto';
@@ -76,8 +77,8 @@ export function publishingStudio({settings,owner,env,getStore,readItems,saveItem
    const row=(await readItems(p.oid)).find(r=>r.document.id===t.id);
    if(!row||row.revision!==t.revision||publicationHash(row.document,row.revision)!==t.sourceHash||(t.mode!=='now'&&Date.parse(t.scheduledAt)<=Date.now()))return page('The post changed or the time passed. Review it again.',409);
    if(t.mode==='now'){
-    const queued=await store.list({prefix:'queue/'});
-    for(const {key:queueKey} of queued.blobs){const pending=unseal(await store.get(queueKey,{type:'json'}),c);if(pending.owner===p.oid&&pending.document.id===row.document.id&&!await store.get('result/'+pending.id,{type:'json'})&&!await store.get('cancel/'+pending.id,{type:'json'}))return page('This draft already has an active publishing job. Review it before publishing now.',409);}
+    const queued=await readMediaJobs(store,c,p.oid);
+    for(const pending of queued){if(pending.document.id===row.document.id&&!pending.result&&!pending.cancel)return page('This draft already has an active publishing job. Review it before publishing now.',409);}
    }
    const assets=await getAssets(t.assets,row.document.platform==='Facebook'&&t.assets.length===0);
    let old=null;
@@ -105,8 +106,7 @@ export function publishingStudio({settings,owner,env,getStore,readItems,saveItem
  }
  const allAssets=await media.list({prefix:'asset/'});
  let assets=(await Promise.all(allAssets.blobs.slice(-300).map(({key})=>media.get(key,{type:'json'})))).filter(a=>a?.owner===p.oid).sort((a,b)=>(a.topic||'99').localeCompare(b.topic||'99')||(a.slide||0)-(b.slide||0));
- const rows=(await readItems(p.oid)).filter(r=>['Facebook','Instagram'].includes(r.document.platform)),queued=await store.list({prefix:'queue/'}),jobs=[];
- for(const {key} of queued.blobs){const j=unseal(await store.get(key,{type:'json'}),c);if(j.owner!==p.oid)continue;const result=await store.get('reconciled/'+j.id,{type:'json'})||await store.get('result/'+j.id,{type:'json'}),cancel=await store.get('cancel/'+j.id,{type:'json'});jobs.push({...j,result,status:result?.status||(cancel?'cancelled':'approved and queued')});}
+ const rows=(await readItems(p.oid)).filter(r=>['Facebook','Instagram'].includes(r.document.platform)),jobs=(await readMediaJobs(store,c,p.oid)).map(j=>({...j,status:j.result?.status||(j.cancel?'cancelled':'approved and queued')}));
  const enabled=(await store.get('scheduler-config',{type:'json'}))?.enabled===true;
  const health=await store.get('scheduler-health',{type:'json'});
  const u=new URL(req.url),recovery=/^[a-f0-9]{64}$/.test(u.searchParams.get('recover')||'')?u.searchParams.get('recover'):'',draft=isContentId(u.searchParams.get('draft')||'')?u.searchParams.get('draft'):'';
