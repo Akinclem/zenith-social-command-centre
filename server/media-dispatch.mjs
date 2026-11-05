@@ -17,3 +17,13 @@ export function mediaBackground({c,store,run}){return async(req,context)=>{
  try{const result=(await store.get('scheduler-config',{type:'json'}))?.enabled===true?await run():{status:'paused'};await store.setJSON('scheduler-health',{at:new Date().toISOString(),status:result.status});}catch{await store.setJSON('scheduler-health',{at:new Date().toISOString(),status:'check-required'});}
  return new Response(null,{status:200});
 };}
+// Drain a bounded amount of due work per dispatch. Uncertain/busy external writes
+// stop the batch; the worker's immutable locks remain the authority for each phase.
+export async function runMediaBatch(run){
+ const deadline=Date.now()+90000;let result={status:'idle'};
+ for(let step=0;step<12;step++){
+  result=await run();
+  if(!['preparing','published','expired','approval-invalidated','duplicate-blocked'].includes(result.status)||Date.now()>=deadline)break;
+ }
+ return result;
+}
