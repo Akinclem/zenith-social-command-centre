@@ -1,3 +1,4 @@
+import {decrypt,channelId} from './youtube-connection.mjs';
 import {createHmac} from 'node:crypto';
 import {unseal,metaConfig} from './meta-connection.mjs';
 import {loadLinkedIn,connectionSummary,linkedinApi} from './linkedin-connection.mjs';
@@ -22,7 +23,9 @@ export function postPerformance({settings,owner,env,getStore,fetcher=fetch}){ret
   let linked={name:'LinkedIn',status:'not-connected',posts:null,reactions:null,comments:null,shares:null,recent:[]};
   try{const conn=await loadLinkedIn(getStore(env('ORACLE_SECRET_STORE')),'linkedin-token.enc',c,p.oid);if(connectionSummary(conn).authorised){const data=await linkedinApi(conn.token,fetcher)('/posts?q=author&author='+encodeURIComponent(conn.organization)+'&count=25&sortBy=LAST_MODIFIED');if(!Array.isArray(data.elements))throw Error();const recent=data.elements.filter(x=>x.author===conn.organization&&x.lifecycleState==='PUBLISHED').map(x=>({id:x.id,caption:String(x.commentary||'Company update').slice(0,180),at:Number.isFinite(x.publishedAt)?new Date(x.publishedAt).toISOString():null,url:/^urn:li:(share|ugcPost):\d+$/.test(x.id||'')?'https://www.linkedin.com/feed/update/'+encodeURIComponent(x.id)+'/':null,reactions:null,comments:null,shares:null}));linked={...linked,status:'live',posts:recent.length,recent};}}catch{}
   platforms.push(linked);
-  for(const [name,status] of [['TikTok','paused'],['YouTube','paused']])platforms.push({name,status,posts:null,reactions:null,comments:null,shares:null,recent:[]});
+  let youtubeStatus='not-connected';
+  try{const stored=await getStore(env('ORACLE_SECRET_STORE')).get('youtube-token.enc',{type:'json'});if(stored){const token=decrypt(stored,c);if(token.owner===p.oid&&token.channel===channelId&&token.refresh)youtubeStatus='connected';}}catch{}
+  for(const [name,status] of [['TikTok','not-connected'],['YouTube',youtubeStatus]])platforms.push({name,status,posts:null,reactions:null,comments:null,shares:null,recent:[]});
   return json({fetchedAt:new Date().toISOString(),scope:'Latest 25 posts per channel',platforms});
  }catch{return json({error:'Performance connection unavailable'},503);}
 };}

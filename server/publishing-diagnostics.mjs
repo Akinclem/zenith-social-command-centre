@@ -10,8 +10,9 @@ export function publishingDiagnostics({settings,owner,env,getStore,unseal,readIt
  if(req.method!=='GET')return json({error:'Method not allowed'},405);
  try{
   const store=getStore(env('ORACLE_SECRET_STORE')),entries=await store.list({prefix:'queue/'}),jobs=[];let rows=null;try{if(readItems)rows=await readItems(p.oid);}catch{rows=null;}
-  for(let offset=0;offset<entries.blobs.length;offset+=4){
-  await Promise.all(entries.blobs.slice(offset,offset+4).map(async({key})=>{
+  const u=new URL(req.url),offset=Math.max(0,Number.parseInt(u.searchParams.get('offset')||'0',10)||0),limit=Math.max(1,Math.min(20,Number.parseInt(u.searchParams.get('limit')||'10',10)||10));
+  const selected=entries.blobs.slice().sort((a,b)=>a.key.localeCompare(b.key)).slice(offset,offset+limit);
+  await Promise.all(selected.map(async({key})=>{
    const job=unseal(await store.get(key,{type:'json'}),c);if(job.owner!==p.oid)return;
    const [originalResult,cancel,reconciled]=await Promise.all([store.get('result/'+job.id,{type:'json'}),store.get('cancel/'+job.id,{type:'json'}),store.get('reconciled/'+job.id,{type:'json'})]);const result=reconciled||originalResult;
    const isFB=job.document.platform==='Facebook';const target=isFB?metaConfig.pages[0]:metaConfig.instagram;
@@ -24,9 +25,8 @@ export function publishingDiagnostics({settings,owner,env,getStore,unseal,readIt
    const phases=await Promise.all(phaseNames.map(async phase=>{const k='phase/'+job.id+'/'+phase;const [receipt,claim]=await Promise.all([store.get(k,{type:'json'}),store.get(k+'/claim',{type:'json'})]);return {phase,state:receipt?'receipt-recorded':claim?.recovery?'recovery-locked':claim?'claim-without-receipt':'not-attempted',receiptId:receipt?.id??null};}));
    const f=result?.failure;const failure=f&&phaseNames.includes(f.phase)&&['meta-rejected','timeout','uncertain'].includes(f.category)?{phase:f.phase,category:f.category,...Object.fromEntries(['httpStatus','metaCode','metaSubcode'].filter(k=>Number.isSafeInteger(f[k])).map(k=>[k,f[k]]))}:null;
    let currentApprovalMatches=null;if(rows){const row=rows.find(r=>r.document.id===job.document.id);try{currentApprovalMatches=!!row&&approvalDigest(row.document,row.revision,job.assets,job.scheduledAt)===job.hash;}catch{currentApprovalMatches=false;}}
-   jobs.push({title:job.document.title,platform:job.document.platform,scheduledAt:job.scheduledAt,createdAt:job.createdAt,status:result?.status??(cancel?'cancelled':'queued'),resultAt:result?.at??null,currentApprovalMatches,globalClaim:!global?'none':global.job===job.id?'this-job':global.job?'another-job':'direct-publication',priorJobCancelled:!!priorCancel,priorJobResult:priorResult?.status??null,directReceiptRecorded:!!directReceipt,failure,phases});
+   jobs.push({id:job.id,contentId:job.document.id,title:job.document.title,platform:job.document.platform,scheduledAt:job.scheduledAt,createdAt:job.createdAt,status:result?.status??(cancel?'cancelled':'queued'),resultAt:result?.at??null,currentApprovalMatches,globalClaim:!global?'none':global.job===job.id?'this-job':global.job?'another-job':'direct-publication',priorJobCancelled:!!priorCancel,priorJobResult:priorResult?.status??null,directReceiptRecorded:!!directReceipt,failure,phases});
   }));
-  }
-  return json({jobs});
+  return json({jobs:jobs.sort((a,b)=>a.id.localeCompare(b.id)),total:entries.blobs.length,offset,nextOffset:offset+limit<entries.blobs.length?offset+limit:null});
  }catch{return json({error:'Diagnostics unavailable'},503);}
 };}
