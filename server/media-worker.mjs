@@ -1,17 +1,27 @@
 import {createHmac} from 'node:crypto';
 import {unseal,metaConfig} from './meta-connection.mjs';
 import {approvalDigest,digest,mediaUrl} from './media-scheduling.mjs';
+// Bounded parallel reads prevent historical/future hash-prefix entries starving due jobs.
+// This is a read snapshot only. Every public write still rechecks live approval and locks.
+export async function readMediaJobs(store,c,owner,validate=false){
+ const entries=await store.list({prefix:'queue/'}),jobs=new Array(entries.blobs.length);let next=0;
+ await Promise.all(Array.from({length:Math.min(16,entries.blobs.length)},async()=>{
+  for(;;){const i=next++;if(i>=entries.blobs.length)return;const {key}=entries.blobs[i];
+   const j=unseal(await store.get(key,{type:'json'}),c);if(j.owner!==owner)continue;
+   if(validate&&(j.id!==key.slice(6)||j.id!==digest(j.hash)))throw Error('Invalid queue owner');
+   const [result,cancel,reconciled]=await Promise.all([store.get('result/'+j.id,{type:'json'}),store.get('cancel/'+j.id,{type:'json'}),store.get('reconciled/'+j.id,{type:'json'})]);
+   jobs[i]={...j,result:reconciled||result,cancel};
+  }
+ }));return jobs.filter(Boolean);
+}
 // Immutable approval files and create-only attempt/receipt files. No counters,
 // mutable job state or automatic retries of uncertain external writes.
-export async function runMediaQueue({c,store,connection,appSecret,context,readItems,fetcher=fetch,now=Date.now()}){
+export async function runMediaQueue({c,store,connection,appSecret,context,readItems,fetcher=fetch,now=Date.now(),writeTimeoutMs=10000,budgetMs=22000}){
  if(context!=='production'||(await store.get('scheduler-config',{type:'json'}))?.enabled!==true)return {status:'paused'};
  const finish=async(j,status,extra={})=>{await store.setJSON('result/'+j.id,{status,contentId:j.document.id,at:new Date(now).toISOString(),...extra},{onlyIfNew:true});return {status};};
- const deadline=Date.now()+22000;const entries=await store.list({prefix:'queue/'});let rows;
- for(const {key} of entries.blobs){
+ const deadline=Date.now()+budgetMs;const jobs=(await readMediaJobs(store,c,c.ENTRA_OWNER_OBJECT_ID,true)).filter(j=>!j.result&&!j.cancel).sort((a,b)=>Date.parse(a.scheduledAt)-Date.parse(b.scheduledAt)||a.id.localeCompare(b.id));let rows;
+ for(const j of jobs){
   if(Date.now()>deadline)return {status:'continuing'};
-  const j=unseal(await store.get(key,{type:'json'}),c);
-  if(j.owner!==c.ENTRA_OWNER_OBJECT_ID||j.id!==key.slice(6)||j.id!==digest(j.hash))throw Error('Invalid queue owner');
-  if(await store.get('result/'+j.id,{type:'json'})||await store.get('cancel/'+j.id,{type:'json'}))continue;
   if(Date.parse(j.scheduledAt)>now+30*60000)continue;
   try{if(j.hash!==approvalDigest(j.document,j.revision,j.assets,j.scheduledAt)||j.document.status!=='approved'||j.document.risk==='RED'||!['Facebook','Instagram'].includes(j.document.platform)||(j.assets.length>0&&!j.document.asset_ready)||j.assets.some(a=>!/^[a-f0-9]{64}$/.test(a.id)||a.sha256!==a.id))return await finish(j,'approval-invalidated');}catch{return await finish(j,'approval-invalidated');}
   rows??=await readItems(j.owner);const current=rows.find(r=>r.document.id===j.document.id);
@@ -41,7 +51,7 @@ export async function runMediaQueue({c,store,connection,appSecret,context,readIt
    // Media preparation and final publication can both outlast five seconds.
    // Preserve durable claims: a timeout never permits an automatic write retry.
    const writeRequest=method==='POST';
-   const r=await fetcher(url,{method,headers:{Authorization:'Bearer '+connection.pageToken,...(method==='POST'?{'Content-Type':'application/x-www-form-urlencoded'}:{})},...(method==='POST'?{body}:{}),redirect:'error',signal:AbortSignal.timeout(writeRequest?10000:5000)});
+   const r=await fetcher(url,{method,headers:{Authorization:'Bearer '+connection.pageToken,...(method==='POST'?{'Content-Type':'application/x-www-form-urlencoded'}:{})},...(method==='POST'?{body}:{}),redirect:'error',signal:AbortSignal.timeout(writeRequest?writeTimeoutMs:5000)});
    const data=await r.json().catch(()=>null);
    if(!r.ok||data?.error){const error=Object.assign(new Error('Meta request needs review'),{category:'meta-rejected',httpStatus:r.status});if(Number.isSafeInteger(data?.error?.code))error.metaCode=data.error.code;if(Number.isSafeInteger(data?.error?.error_subcode))error.metaSubcode=data.error.error_subcode;throw error;}
    if(!data)throw Error('Meta response unavailable');return data;
